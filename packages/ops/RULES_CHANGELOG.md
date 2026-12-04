@@ -572,3 +572,49 @@ Newest entries go at the top.
   and sizes $185–$300 on this watchlist; verified live Nov 24
   (MRVL $196.20 / 1.356 sh at 2.0% risk; ORCL $279.59; AMD $300.00
   capped by base notional); no entry ever exceeds the 2% cap.
+
+## 2026-12-04 — Entry-side loosening: ±5% gap guard, gap-and-hold conversion, two-strong-legs bar, risk cap 2% → 3%
+- **What changed:** (1) Stabilization gap guard widened ±3% → ±5%
+  (`triggers.py GAP_PCT`). (2) Gap-and-hold conversion: an armed trigger
+  that cannot fire because price gapped beyond the guard or ran above
+  max price no longer simply expires — after 2 consecutive closes
+  holding above the reference close (≥1 un-fireable for gap/cap reasons,
+  earned on/before original expiry) it converts: expiry extends 5
+  sessions, arms a pullback entry firing on the first subsequent
+  stabilization poll (≥10:00 AM ET, open within ±5%, low above washout
+  low) with price ≥3% below the hold-period highest close, at HALF size,
+  red line re-anchored at the pullback low; max-price/reference checks
+  don't apply to the pullback. State persists in the pending YAML
+  (`entry.conversion`), advanced each morning by `checkin.py
+  --emit-watchlist` via `triggers.advance()`; hook payload and worker
+  prompt carry converted/size_factor/pullback_low. (3) Entry bar:
+  fear/catalyst/red line each rated strong or weak by the session —
+  3 strong = full size, 2 strong + 1 weak = half size (previously no
+  trade), less = no trade (morning-session cron step 5 + strategy.md).
+  (4) Per-position risk cap 2% → 3% (`size.py MAX_RISK_PCT`, both ATR
+  and risk_cap modes; ATR scalar and QQQ-regime governor untouched).
+  Half-size rules stack on top: converted and two-strong-legs entries
+  risk ~1.5% effective. Exits, take-profit brackets, and mechanical
+  exit rules are NOT changed.
+- **Why:** the entry side was rigid where the exit side was working.
+  The MRVL trigger (first live test) gapped three straight sessions,
+  ran through its $150 max, and expired unfired Dec 1; the book sat
+  ~70% cash for ~3 weeks (~$480 of ~$1,685 invested) and the gap vs
+  QQQ widened to -7.63pp by Day 54 — cash drag compounding while fear
+  names gapped instead of stabilizing and catalyst names hadn't sold
+  off, so the three bar legs kept missing each other. The 2% cap
+  (~$34 risk/trade) made full deployment arithmetically impossible
+  with 3 positions — an overcorrection from the paper rethink's
+  oversizing finding. Proposed by Mu$e, approved by Sreejith
+  2026-12-04 ("Ship the entry-side loosening" + cap raise same day).
+- **Named failure mode:** entering earlier into names that keep
+  falling — paid for with half size on converted/two-strong-legs
+  entries and unchanged mechanical exits. Two correlated losers at the
+  new cap ≈ -6% of account instead of -4%.
+- **Judged by:** filled entries and the QQQ ledger (Sreejith's Nov 24
+  "machine tuned to make money" test): the next armed trigger either
+  fires, converts and fires on a pullback, or dies inside its window —
+  no silent extension beyond the 5-session pullback deadline; entries
+  actually deploy cash at ~3% risk (half-size ~1.5%); if the gap vs
+  QQQ keeps widening on cash drag, the loosening didn't go far enough,
+  and if early entries bleed through mechanical exits, it went too far.

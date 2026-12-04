@@ -52,17 +52,32 @@ may carry an entry trigger. The circuit-watch evaluates it on its 15-min
 poll and wakes an agent to execute — no session deliberation, because the
 judgment was registered before the event (rule 2026-11-24).
 
-**STABILIZATION (v1)** — the only trigger condition. At a poll at or after
-10:00 AM ET, all four must hold: (1) not a gap day — today's open within
-±3% of the prior close; (2) no retest — today's intraday low so far is
+**STABILIZATION** — at a poll at or after 10:00 AM ET, all four must hold:
+(1) not a gap day — today's open within ±5% of the prior close (widened
+from ±3% on 2026-12-04); (2) no retest — today's intraday low so far is
 above the washout low; (3) reclaimed — price ≥ reference close
 (washout-day close); (4) hard cap — price ≤ max price. Fires once per
 symbol per day. On fire the worker re-verifies via Robinhood MCP, sizes via
-the ATR sizer, enters at market within the max price, places stop +
-mechanical take-profit at open, promotes the thesis with `record_fill()`
-provenance, re-emits the watchlist, and reports. A trigger that has not
-fired by its `expires` dies — the emitter stops emitting it. Drafts never
-emit; only `armed` triggers can fire.
+the risk-cap sizer (3% per-position risk cap, rule 2026-12-04), enters at
+market within the max price, places stop + mechanical take-profit at open,
+promotes the thesis with `record_fill()` provenance, re-emits the
+watchlist, and reports. Drafts never emit; only `armed` triggers can fire.
+
+**GAP-AND-HOLD CONVERSION (rule 2026-12-04)** — a trigger that cannot fire
+because price gapped beyond the ±5% guard or ran above max price no longer
+simply expires. After 2 consecutive closes holding above the reference
+close (at least one un-fireable for gap/cap reasons, earned on or before
+the original expiry), it converts: expiry extends 5 sessions and it arms a
+pullback entry firing on the first subsequent stabilization poll (≥10:00 AM
+ET, open within ±5%, low above washout low) with price ≥3% below the
+hold-period highest close. Converted entries size at half notional (~1.5%
+effective risk) and the red line re-anchors at the pullback low; max price
+and reference-close checks do not apply to the pullback. No pullback within
+the 5-session window → it dies as before. Conversion state lives in the
+pending YAML (`entry.conversion`), advanced by `checkin.py
+--emit-watchlist` each morning via `triggers.advance()`. A trigger that has
+not fired (or converted) by its `expires` dies — the emitter stops
+emitting it.
 
 ## 4. Discretionary one-offs
 

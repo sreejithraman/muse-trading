@@ -203,9 +203,41 @@ def main() -> int:
                            "warn_pct": ALERT_PCT, "drop_pct": DROP_PCT})
         # Pre-registered entry triggers (rule 2026-11-24): only `armed`
         # triggers with expiry >= today emit. Drafts never emit; expired
-        # triggers die silently here (no silent extension).
+        # triggers die silently here (no silent extension — except the
+        # gap-and-hold conversion, rule 2026-12-04, advanced below).
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import triggers as trigger_mod
+        # Advance gap-and-hold conversion state before emitting: a trigger
+        # that gapped beyond the guard / ran above max price and held 2
+        # closes above its reference close converts to a half-size
+        # pullback entry with expiry extended 5 sessions. Bars are
+        # fetched here; triggers.advance() stays network-free. Any
+        # failure degrades to no-advance, loudly — never blocks the emit.
+        try:
+            pendings, _ = trigger_mod.load_pending()
+            armed_syms = [p["ticker"] for p in pendings
+                          if p.get("status") == "armed"]
+            if armed_syms:
+                sys.path.insert(0, str(Path(__file__).resolve().parent.parent
+                                       / "data"))
+                import bars as bars_mod
+                bars_by_symbol = {}
+                for sym in armed_syms:
+                    try:
+                        bars_by_symbol[sym] = bars_mod.fetch_daily(
+                            sym, range_="1mo")
+                    except Exception as e:  # noqa: BLE001
+                        print(f"WARNING: {sym}: bars fetch failed ({e}) — "
+                              "conversion not advanced", file=sys.stderr)
+                notes, adv_warns = trigger_mod.advance(
+                    today_iso, bars_by_symbol)
+                for n in notes:
+                    print(f"trigger advance: {n}", file=sys.stderr)
+                for w in adv_warns:
+                    print(f"WARNING: {w}", file=sys.stderr)
+        except Exception as e:  # noqa: BLE001
+            print(f"WARNING: trigger advance failed ({e}) — emitting "
+                  "without conversion update", file=sys.stderr)
         trigs, trig_warns = trigger_mod.armed_triggers(today_iso)
         for w in trig_warns:
             print(f"WARNING: {w}", file=sys.stderr)

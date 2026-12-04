@@ -1,36 +1,64 @@
 #!/usr/bin/env python3
-"""Pre-registered entry triggers (rule 2026-11-24).
+"""Pre-registered entry triggers (rule 2026-11-24; loosened 2026-12-04).
 
 A pending thesis in packages/thesis/pending/<TICKER>.yaml may carry an entry
 trigger. When it fires during market hours, the entry executes without a
 9:40 session deliberation — the judgment was registered before the event.
 
-STABILIZATION (v1) — the only trigger condition. Evaluated by the
-circuit-watch at a 15-min poll at or after 10:00 AM ET; ALL must hold:
-  1. not a gap day: today's open within +/-3% of prior close
+STABILIZATION — evaluated by the circuit-watch at a 15-min poll at or after
+10:00 AM ET; ALL must hold:
+  1. not a gap day: today's open within +/-5% of prior close
+     (widened from +/-3% on 2026-12-04 — the MRVL trigger gapped three
+     straight sessions and expired unfired; see RULES_CHANGELOG)
   2. no retest: today's intraday low so far > washout low
   3. reclaimed: current price >= reference close (washout-day close)
   4. hard cap: current price <= max_price (never chase above it)
 Fire once per symbol per day (dedup lives in the hook's seen-state).
-A trigger that has not fired by its expiry dies — the emitter simply stops
-emitting it. No silent extension.
 
-This module is pure logic (no orders, no network): the hook imports it,
-the check-in emits from it, and the dry-run tests exercise it directly.
-Only `armed` triggers with expiry >= today are ever emitted.
+GAP-AND-HOLD CONVERSION (rule 2026-12-04): a trigger that cannot fire
+because price gapped beyond the guard or ran above max_price no longer
+simply expires. After 2 consecutive closes holding above the reference
+close (with at least one of those sessions un-fireable for gap/cap
+reasons, earned on or before the original expiry), it converts: expiry
+extends 5 sessions from conversion and it arms a PULLBACK entry that
+fires on the first subsequent stabilization poll (>=10:00 AM ET, open
+within +/-5% of prior close, intraday low above the washout low) where
+price is >=3% below the hold-period highest close. Converted entries
+size at HALF the normal notional (extended momentum = weaker entry) and
+the red line re-anchors at the pullback low at fire time; the max_price
+cap and reference-close check do not apply to the pullback (the pullback
+depth + half size are the guards). No pullback within the 5-session
+window -> it dies as before. Sreejith can cancel anytime (status:
+cancelled).
+
+Conversion state persists in the pending YAML under entry.conversion,
+written by advance() (called from checkin.py --emit-watchlist each
+morning, bars injected by the caller). This module stays pure logic
+(no orders, no network): the hook imports evaluate_trigger, the
+check-in emits from armed_triggers and advances conversion state, and
+the tests exercise it directly. Only `armed` triggers with expiry >=
+today are ever emitted (a converted trigger's expiry is its extended
+pullback deadline).
 """
 from __future__ import annotations
 
+import re
 import sys
-from datetime import date as date_cls
+from datetime import date as date_cls, timedelta
 from pathlib import Path
 
 import yaml
 
 PENDING_DIR = Path(__file__).resolve().parent.parent / "thesis" / "pending"
 
-GAP_PCT = 3.0       # today's open must be within +/-3% of prior close
+GAP_PCT = 5.0       # today's open must be within +/-5% of prior close
 EARLIEST_HHMM = 1000  # no trigger fires in the first 30 min of the session
+
+# Gap-and-hold conversion (rule 2026-12-04)
+HOLD_CLOSES = 2            # consecutive closes above reference_close
+PULLBACK_PCT = 3.0         # fire >=3% below hold-period highest close
+CONVERTED_SIZE_FACTOR = 0.5
+PULLBACK_WINDOW_SESSIONS = 5  # expiry extends this many sessions
 
 
 def load_pending() -> tuple[list[dict], list[str]]:
@@ -55,11 +83,17 @@ def load_pending() -> tuple[list[dict], list[str]]:
     return pendings, warnings
 
 
+def _conversion(raw: dict) -> dict | None:
+    conv = (raw.get("entry") or {}).get("conversion")
+    return conv if isinstance(conv, dict) and conv.get("converted_on") else None
+
+
 def armed_triggers(today: str | None = None) -> tuple[list[dict], list[str]]:
     """Triggers live right now: status == 'armed' and expiry >= today.
 
     Each entry is the watchlist shape the hook evaluates:
-    {symbol, reference_close, washout_low, max_price, red_line, expires}.
+    {symbol, reference_close, washout_low, max_price, red_line, expires,
+     converted, size_factor, hold_high_close}.
     """
     today = today or date_cls.today().isoformat()
     pendings, warnings = load_pending()
@@ -71,6 +105,7 @@ def armed_triggers(today: str | None = None) -> tuple[list[dict], list[str]]:
         if exp and exp < today:
             continue  # died at expiry — no silent extension
         entry = raw.get("entry") or {}
+        conv = _conversion(raw)
         try:
             out.append({
                 "symbol": raw["ticker"],
@@ -79,6 +114,12 @@ def armed_triggers(today: str | None = None) -> tuple[list[dict], list[str]]:
                 "max_price": float(entry["max_price"]),
                 "red_line": float(entry["red_line"]),
                 "expires": exp,
+                "converted": conv is not None,
+                "size_factor": (float(conv.get("size_factor",
+                                               CONVERTED_SIZE_FACTOR))
+                                if conv else 1.0),
+                "hold_high_close": (float(conv["hold_high_close"])
+                                    if conv else None),
             })
         except (KeyError, TypeError, ValueError):
             warnings.append(
@@ -90,7 +131,11 @@ def armed_triggers(today: str | None = None) -> tuple[list[dict], list[str]]:
 def evaluate_trigger(trig: dict, price: float, today_open: float | None,
                      today_low: float | None, prev_close: float | None,
                      hhmm_et: int) -> tuple[bool, str]:
-    """STABILIZATION (v1). Returns (fired, reason)."""
+    """STABILIZATION, or PULLBACK for a converted trigger.
+
+    Returns (fired, reason). Converted triggers ignore max_price and
+    reference_close; the pullback depth is the guard (rule 2026-12-04).
+    """
     if hhmm_et < EARLIEST_HHMM:
         return False, "before 10:00 ET — open noise, not stabilization"
     if prev_close is None or today_open is None or today_low is None:
@@ -101,6 +146,20 @@ def evaluate_trigger(trig: dict, price: float, today_open: float | None,
     if today_low <= trig["washout_low"]:
         return False, (f"retested washout low: today low ${today_low:.2f} "
                        f"<= ${trig['washout_low']:.2f}")
+    if trig.get("converted"):
+        hold_high = trig.get("hold_high_close")
+        if not hold_high:
+            return False, "converted but no hold_high_close — cannot judge"
+        pullback_level = hold_high * (1 - PULLBACK_PCT / 100)
+        if price > pullback_level:
+            return False, (f"no pullback yet: ${price:.2f} > "
+                           f"${pullback_level:.2f} ({PULLBACK_PCT:.0f}% "
+                           f"below hold high ${hold_high:.2f})")
+        return True, (f"PULLBACK (converted, half size): ${price:.2f} is "
+                      f">= {PULLBACK_PCT:.0f}% below hold high "
+                      f"${hold_high:.2f}, held above washout low "
+                      f"${trig['washout_low']:.2f}; red line re-anchors "
+                      f"at pullback low ${today_low:.2f}")
     if price < trig["reference_close"]:
         return False, (f"below reference close: ${price:.2f} < "
                        f"${trig['reference_close']:.2f}")
@@ -111,6 +170,159 @@ def evaluate_trigger(trig: dict, price: float, today_open: float | None,
                   f"${trig['reference_close']:.2f}, held above washout low "
                   f"${trig['washout_low']:.2f}, under max "
                   f"${trig['max_price']:.2f}")
+
+
+def _add_sessions(start: date_cls, n: int) -> date_cls:
+    """start + n weekdays (no holiday calendar in the repo; a holiday in
+    the window makes the pullback deadline one session generous)."""
+    d, added = start, 0
+    while added < n:
+        d += timedelta(days=1)
+        if d.weekday() < 5:
+            added += 1
+    return d
+
+
+def _conversion_check(raw: dict, bars: list[dict],
+                      today: str) -> dict | None:
+    """Should this armed trigger convert today? bars = daily OHLC dicts
+    (date/open/close), oldest first, completed sessions only (date <
+    today). Returns the conversion block to persist, or None."""
+    entry = raw.get("entry") or {}
+    try:
+        ref = float(entry["reference_close"])
+        max_price = float(entry["max_price"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    expires = str(raw.get("expires") or "")
+    done = [b for b in bars if str(b.get("date", ""))[:10] < today]
+    if len(done) < HOLD_CLOSES + 1:
+        return None
+    hold = done[-HOLD_CLOSES:]
+    if any(float(b["close"]) <= ref for b in hold):
+        return None  # not holding above the reference close
+    if expires and str(hold[-1]["date"])[:10] > expires:
+        return None  # hold completed after expiry — it died, no revival
+    # At least one hold session must have been un-fireable for the reason
+    # conversion exists: gapped beyond the guard or ran above max price.
+    un_fireable = False
+    for i in range(len(done) - HOLD_CLOSES, len(done)):
+        prev_close = float(done[i - 1]["close"])
+        gap = abs(float(done[i]["open"]) / prev_close - 1) * 100
+        if gap > GAP_PCT or float(done[i]["close"]) > max_price:
+            un_fireable = True
+    if not un_fireable:
+        return None  # it could have fired normally; no conversion earned
+    # Hold-period highest close: the current consecutive run above ref.
+    run = []
+    for b in reversed(done):
+        if float(b["close"]) > ref:
+            run.append(float(b["close"]))
+        else:
+            break
+    pullback_expires = _add_sessions(
+        date_cls.fromisoformat(today), PULLBACK_WINDOW_SESSIONS)
+    if pullback_expires.isoformat() < today:
+        return None
+    return {
+        "converted_on": today,
+        "original_expires": expires,
+        "hold_high_close": round(max(run), 2),
+        "pullback_expires": pullback_expires.isoformat(),
+        "size_factor": CONVERTED_SIZE_FACTOR,
+    }
+
+
+def advance(today: str, bars_by_symbol: dict[str, list[dict]]
+            ) -> tuple[list[str], list[str]]:
+    """Persist gap-and-hold conversion state for armed pendings.
+
+    Called by checkin.py --emit-watchlist before emitting (bars fetched
+    by the caller; this stays network-free). Converts triggers that
+    earned it, ratchets hold_high_close up while a converted trigger
+    keeps closing higher above the reference close. Returns
+    (notes, warnings). Never raises on a single bad file.
+    """
+    notes, warnings = [], []
+    pendings, load_warns = load_pending()
+    warnings.extend(load_warns)
+    for raw in pendings:
+        if raw.get("status") != "armed":
+            continue
+        sym = raw["ticker"]
+        bars = bars_by_symbol.get(sym) or []
+        if not bars:
+            continue
+        conv = _conversion(raw)
+        try:
+            if conv is None:
+                new_conv = _conversion_check(raw, bars, today)
+                if new_conv:
+                    _persist_conversion(raw["_file"], new_conv)
+                    notes.append(
+                        f"{sym}: CONVERTED gap-and-hold — pullback entry "
+                        f"armed at half size, >= {PULLBACK_PCT:.0f}% below "
+                        f"hold high ${new_conv['hold_high_close']:.2f}, "
+                        f"expires {new_conv['pullback_expires']}")
+            else:
+                # Ratchet the hold high while the hold continues.
+                ref = float((raw.get("entry") or {})["reference_close"])
+                done = [b for b in bars
+                        if str(b.get("date", ""))[:10] < today
+                        and str(b.get("date", ""))[:10]
+                        > str(conv.get("converted_on", ""))]
+                higher = [float(b["close"]) for b in done
+                          if float(b["close"]) > ref]
+                if higher and max(higher) > float(conv["hold_high_close"]):
+                    conv = {**conv,
+                            "hold_high_close": round(max(higher), 2)}
+                    _persist_conversion(raw["_file"], conv)
+                    notes.append(
+                        f"{sym}: hold high ratcheted to "
+                        f"${conv['hold_high_close']:.2f}")
+        except Exception as e:  # noqa: BLE001 — never break the emitter
+            warnings.append(f"{sym}: conversion advance failed ({e})")
+    return notes, warnings
+
+
+def _persist_conversion(filename: str, conv: dict) -> None:
+    """Write entry.conversion + extended expires into a pending YAML.
+
+    Line-based edit (no ruamel in the venv): pending files are audit
+    trails with comments and decision logs, so never re-dump the whole
+    document. Validates with yaml.safe_load before writing; raises on
+    anything unexpected so advance() can warn instead of corrupting.
+    """
+    path = PENDING_DIR / filename
+    text = path.read_text()
+    block = (
+        "  conversion:  # gap-and-hold (rule 2026-12-04), written by "
+        "triggers.advance()\n"
+        f"    converted_on: '{conv['converted_on']}'\n"
+        f"    original_expires: '{conv.get('original_expires', '')}'\n"
+        f"    hold_high_close: {float(conv['hold_high_close']):.2f}\n"
+        f"    pullback_expires: '{conv['pullback_expires']}'\n"
+        f"    size_factor: {float(conv['size_factor'])}"
+    )
+    if re.search(r"^  conversion:", text, re.M):
+        text = re.sub(r"^  conversion:.*?(?=^  \w|^confirmation:|\Z)",
+                      block + "\n", text, count=1, flags=re.M | re.S)
+    else:
+        # Insert at the end of the entry: block (before confirmation:).
+        m = re.search(r"^confirmation:", text, re.M)
+        if not m:
+            raise ValueError("no confirmation: line to anchor conversion")
+        text = text[:m.start()] + block + "\n" + text[m.start():]
+    text, n = re.subn(r"^expires:.*$",
+                      f"expires: '{conv['pullback_expires']}'",
+                      text, count=1, flags=re.M)
+    if n != 1:
+        raise ValueError("expires: line not found exactly once")
+    parsed = yaml.safe_load(text)
+    got = (parsed.get("entry") or {}).get("conversion") or {}
+    if str(got.get("converted_on")) != str(conv["converted_on"]):
+        raise ValueError("conversion block did not round-trip")
+    path.write_text(text)
 
 
 def main() -> int:

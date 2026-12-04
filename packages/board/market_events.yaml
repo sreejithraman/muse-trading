@@ -7,35 +7,35 @@
 #
 # PUBLIC-SYNCABLE: no account numbers, positions, or thesis details.
 # Event text is backdrop only — it must never imply a position action.
-- date: '2026-11-24'
-  event: Analog Devices (ADI) earnings after close
-- date: '2026-11-25'
-  event: Q3 GDP 2nd estimate + Oct PCE inflation 8:30 AM ET; Fed Beige Book 2 PM ET
-- date: '2026-11-26'
-  event: Thanksgiving — market closed
-- date: '2026-11-27'
-  event: Market closes early, 1 PM ET
+- date: '2026-11-30'
+  event: Chicago PMI; Rubrik earnings after close
 - date: '2026-12-01'
-  event: JOLTS job openings 10 AM ET; CrowdStrike + Marvell earnings after close
+  event: ISM Manufacturing PMI + JOLTS job openings 10 AM ET; Marvell earnings after close; NVDA CEO Huang closed-door House testimony
 - date: '2026-12-02'
-  event: Salesforce (CRM) earnings after close
+  event: ADP employment 8:15 AM ET; Salesforce + Snowflake + Zscaler earnings after close
+- date: '2026-12-03'
+  event: NVDA CEO Huang public Senate Banking hearing 10 AM ET; ISM Services PMI 10 AM ET
 - date: '2026-12-04'
-  event: November jobs report 8:30 AM ET
+  event: November jobs report 8:30 AM ET; NVDA 10-Q due
 - date: '2026-12-08'
   event: Synopsys (SNPS) earnings
 - date: '2026-12-09'
   event: FOMC decision + Summary of Economic Projections 2 PM ET; Broadcom + Adobe earnings after close
 - date: '2026-12-10'
-  event: November CPI 8:30 AM ET; Costco earnings after close
+  event: November CPI 8:30 AM ET; Costco earnings after close; NVDA export-records preservation confirmation due
 - date: '2026-12-12'
   event: PDUFA — Vanda/AnaptysBio imsidolimab (generalized pustular psoriasis)
 - date: '2026-12-14'
-  event: Oracle (ORCL) earnings
+  event: Oracle (ORCL) earnings after close
 - date: '2026-12-15'
   event: November PPI 8:30 AM ET
 - date: '2026-12-17'
-  event: PDUFA — Corcept relacorilant (Cushing's syndrome)
+  event: Micron (MU) earnings; Commerce Sec. Lutnick Senate Banking appearance (subpoena authorized if he does not show); PDUFA — Corcept relacorilant (Cushing's syndrome)
 - date: '2026-12-18'
   event: Quarterly options expiration
 - date: '2026-12-22'
   event: PDUFA — Mineralys lorundrostat (resistant hypertension)
+- date: '2026-12-23'
+  event: PDUFA — Gilead/Arcellx anito-cel (multiple myeloma)
+- date: '2026-12-27'
+  event: PDUFA — Praxis relutrigine (SCN2A/SCN8A epilepsy)

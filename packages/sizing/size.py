@@ -18,7 +18,7 @@ Formula (mode="risk_cap", wide-stop entries only — rule 2026-11-24):
   washout-low anchor, the stop distance already prices the volatility —
   layering the ATR scalar (floored at 0.25 after a washout week) and the
   regime cut on top double-counts it and shrinks the entry to ~$37, i.e.
-  0.2–0.4% risk against a 2% budget. The 2% cap is the real risk control,
+  0.2–0.4% risk against the risk budget. The cap is the real risk control,
   and equalising risk per position IS the vol-aware sizing the paper asks
   for. Applies to wide-stop spiky entries whether they fire via a
   pre-registered trigger or a session decision — one rule per trade shape,
@@ -41,7 +41,8 @@ import signals  # noqa: E402
 TARGET_VOL = 0.025      # 2.5% daily — the volatility unit we size for
 MIN_SCALAR = 0.25
 MAX_SCALAR = 1.5
-MAX_RISK_PCT = 0.02     # no single trade risks more than 2% of equity
+MAX_RISK_PCT = 0.03     # no single trade risks more than 3% of equity
+                        # (raised from 2% 2026-12-04 — see RULES_CHANGELOG)
 HIGH_REGIME_CUT = 0.5   # halve size when QQQ vol regime is high
 
 
@@ -65,7 +66,7 @@ def suggest(symbol: str, entry_price: float, equity: float,
 
     mode="atr": full ATR + regime scaling (default, session entries).
     mode="risk_cap": wide-stop entries only — notional is the risk cap
-    alone, min(base_notional, 2% of equity / stop_pct). The stop distance
+    alone, min(base_notional, MAX_RISK_PCT of equity / stop_pct). The stop distance
     already prices the volatility, so the ATR scalar and regime cut are
     skipped (rule 2026-11-24).
     """
