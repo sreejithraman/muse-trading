@@ -618,3 +618,73 @@ Newest entries go at the top.
   actually deploy cash at ~3% risk (half-size ~1.5%); if the gap vs
   QQQ keeps widening on cash drag, the loosening didn't go far enough,
   and if early entries bleed through mechanical exits, it went too far.
+
+---
+
+## 2026-12-04 — Intraday headline poll (headline-watch hook)
+
+- **What:** New `headline-watch` hook, circuit-watch's cause-side twin:
+  every 15 min in market hours it polls SEC EDGAR (8-K with item numbers,
+  SC 13D/13D-A), Yahoo Finance headline RSS, and Google News RSS for the
+  watchlist symbols (holdings + armed triggers + idea-inbox PENDING names,
+  cap 12), and wakes an agent only on a material, previously unseen item
+  (rating action, FDA/regulatory, legal, M&A, activist stake, guidance,
+  executive departure, recall, short report, major contract, index flow,
+  offering/dilution, distress). Logic in `packages/ops/headline_poll.py`
+  (category filter + explicit noise rejection; persistent dedupe, 7-day
+  prune, silent baseline seed, 72h wake window; a source dead ~a full
+  session surfaces once per day). Worker verifies, then acts / queues to
+  idea inbox / dismisses with reason — no "should I?" messages. Proposed
+  by Mu$e, approved by Sreejith 2026-12-04 ("Build the intraday headline
+  poll").
+- **Why:** Intraday coverage was price-only — circuit-watch sees the move,
+  not the cause — so unexpected catalysts waited for the next morning
+  session. Standing example: S&P CreditWatch Negative on NVDA,
+  2026-11-25, surfaced late. Daily news is a catalyst source the funnel
+  didn't have.
+- **Named failure mode:** noise wakes / alert fatigue training everyone
+  to ignore the hook — mitigated by the materiality filter, explicit
+  noise patterns (price-target tweaks, listicles, chain spam, wraps),
+  dedupe, and baseline seeding. Validated 2026-12-04: selftest 21/21,
+  live dry-run clean (GRAB+SOFI: 93 EDGAR filings, 33 Yahoo, 12 Google
+  items fetched, zero wakes), synthetic CreditWatch headline wakes once
+  and dedupes, outage surfaces once.
+- **Judged by:** the Oct 16 ablation bar — cut if it doesn't change a
+  decision within a month. Wakes that end in dismissals get counted; a
+  filter that mostly misfires gets tuned or cut, not defended.
+
+---
+
+## 2026-12-04 — Catalyst funnel scan + explicit catalyst taxonomy
+
+- **What:** The Sunday `discovery-catalyst-sweep` gains a funnel step
+  (new step 6; market_events.yaml rewrite is now step 7, report step 8):
+  scan the next 21 days of earnings / FDA PDUFA / clinical readouts from
+  verified calendar sources, keep names down ≥15% vs their 3-month high
+  (fear leg present), rule survivors in/out against the entry bar
+  (strong/weak legs), queue rule-ins to the idea inbox as PENDING with
+  event date, drawdown, catalyst type, entry route, and a red-line
+  candidate — capped at 5. Rule-outs get one-line reasons in the sweep
+  file. Queuing only; no trades or triggers from the sweep. Plus an
+  explicit catalyst taxonomy in strategy.md (earnings; FDA/clinical;
+  legal/political; macro = backdrop only; corporate; index/flow;
+  unexpected/undated via headline-watch), each with its entry route —
+  post-event reaction named a first-class route, gap-and-hold conversion
+  its mechanism. Proposed by Mu$e, approved by Sreejith 2026-12-04.
+- **Why:** The catalyst calendar was backdrop-only — it fed the board and
+  collision checks but never generated entries; earnings/PDUFA names only
+  became candidates if the X digest, screener, or Sreejith surfaced them
+  first. The 2026-12-04 audit found 271 December earnings reporters, 28
+  clinical readouts, and PDUFAs we didn't track: a name down 25% into a
+  dated print was invisible to the funnel. Validation run same day:
+  24 candidates scanned, 12 passed the fear filter, 5 queued (SNPS,
+  AVGO, ADBE post-print reaction watches; JBL pre-event; CORT PDUFA),
+  7 ruled out with reasons.
+- **Named failure mode:** queue flooding / low-quality binary names
+  crowding the morning session — mitigated by the ≥15% drawdown filter,
+  bar ruling with named entry route, the 5-name cap, and chain-pricing
+  notes required before any binary rules in.
+- **Judged by:** the Oct 16 ablation bar — cut if it doesn't change a
+  decision within a month. Queued names that the session keeps ruling
+  out for the same reason mean the filter is wrong, not that the session
+  is timid.

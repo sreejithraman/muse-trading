@@ -45,6 +45,36 @@ The woken agent runs `checkin.py --mode light`, triages news on flagged names
   after the fact. Do not ask the user what to do.
 - `quiet` → stay silent.
 
+## 2b. Alert-driven (the headline hook)
+
+`headline-watch` (rule 2026-12-04) is circuit-watch's cause-side twin:
+circuit-watch sees price, not cause, so unexpected catalysts breaking
+intraday (rating actions, regulatory decisions, rulings, activist stakes,
+guidance changes, M&A, executive departures, short reports) used to wait
+until the next morning session — S&P's CreditWatch Negative on NVDA
+(2026-11-25) surfaced late for exactly this reason. The hook polls every
+15 min, weekdays 9:30 AM–4:00 PM ET, the same watchlist symbols as
+circuit-watch (holdings + armed triggers, plus idea-inbox PENDING names,
+capped at 12) against three public sources: SEC EDGAR submissions (8-K
+with item numbers, SC 13D/13D-A), Yahoo Finance headline RSS, and Google
+News RSS. Logic lives in `packages/ops/headline_poll.py` (materiality
+categories + explicit noise rejection: price-target tweaks, listicles,
+options-chain spam, market wraps); the hook script is a thin wrapper,
+mirroring circuit-watch. Dedupe is persistent (headline hash / filing
+accession, 7-day prune, first run seeds a silent baseline); only items
+published within 72h can wake. A source dead for ~a full session (≥20
+consecutive failed polls) surfaces once per day as a `source_outage`
+event; fetch failures never block the other sources or circuit-watch.
+
+The woken agent verifies the story first (headlines can be stale or
+wrong), then: thesis-breaking for a holding → act under standing
+authority and report what/why/exposure/next; new unexpected catalyst on
+a non-holding → queue to the idea inbox as PENDING for the morning
+session (no intraday entry on a headline alone); noise on inspection →
+dismiss with reason in the execute summary, silently. No "should I?"
+messages. Ablation clause: cut if it doesn't change a decision within a
+month (Oct 16 discipline).
+
 ## 3. Pre-registered entry triggers
 
 A pending thesis (`packages/thesis/pending/<TICKER>.yaml`, status `armed`)
