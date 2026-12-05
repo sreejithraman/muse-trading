@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Intraday headline poll: unexpected-catalyst detection for the book.
+"""Headline poll: unexpected-catalyst detection for the book, 23/5.
 
-Rule 2026-12-04 (proposed by Mu$e, approved by Sreejith). The circuit-watch
-hook sees price, not cause; news breaking intraday (rating actions,
-regulatory decisions, rulings, activist stakes, guidance changes, M&A,
-executive departures, short reports) used to wait until the next morning
-session. Standing example: S&P CreditWatch Negative on NVDA, 2026-11-25,
-surfaced late. This module is the cause-side twin of circuit-watch.
+Rule 2026-12-04 (proposed by Mu$e, approved by Sreejith); extended the
+same day to the 23/5 night session (Sun 9 PM–Fri 8 PM ET, daily
+8–9 PM pause — gate lives in the hook script), verify-and-queue
+overnight (worker prompt: no orders 8 PM–7 AM ET). The circuit-watch
+hook sees price, not cause; news breaking outside the morning session
+(rating actions, regulatory decisions, rulings, activist stakes,
+guidance changes, M&A, executive departures, short reports) used to
+wait until the next morning. Standing example: S&P CreditWatch
+Negative on NVDA, 2026-11-25, surfaced late. This module is the
+cause-side twin of circuit-watch.
 
 Universe: the same daily watchlist the morning session emits for
 circuit-watch (~/hooks/state/watchlist.json: holdings levels + armed
@@ -34,6 +38,10 @@ within the last 72h can wake (covers a weekend gap).
 Failure behavior: per-source failure streaks in a health file; a source
 dead for ~a full session (>=20 consecutive failed polls) surfaces once
 per day as a source_outage event. Failures never block other sources.
+Streaks count actual polls only — this module is never invoked while
+the hook's 23/5 gate is closed (daily 8–9 PM pause, Fri 8 PM–Sun 9 PM),
+so the weekend pause cannot false-fire an outage; counting simply
+resumes with the Sunday-night session.
 
 Usage:
   headline_poll.py            # one poll; prints JSON events + meta lines

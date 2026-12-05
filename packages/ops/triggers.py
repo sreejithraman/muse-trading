@@ -5,8 +5,11 @@ A pending thesis in packages/thesis/pending/<TICKER>.yaml may carry an entry
 trigger. When it fires during market hours, the entry executes without a
 9:40 session deliberation — the judgment was registered before the event.
 
-STABILIZATION — evaluated by the circuit-watch at a 15-min poll at or after
-10:00 AM ET; ALL must hold:
+STABILIZATION — evaluated by the circuit-watch at a 15-min poll in core
+hours only (at or after 10:00 AM ET and before 4:00 PM ET; the upper
+bound was made explicit 2026-12-04 so the 23/5 headline-watch extension
+can never leak an entry into the night session — previously the hook's
+16:00 gate was the only thing keeping triggers core-hours); ALL must hold:
   1. not a gap day: today's open within +/-5% of prior close
      (widened from +/-3% on 2026-12-04 — the MRVL trigger gapped three
      straight sessions and expired unfired; see RULES_CHANGELOG)
@@ -21,7 +24,8 @@ simply expires. After 2 consecutive closes holding above the reference
 close (with at least one of those sessions un-fireable for gap/cap
 reasons, earned on or before the original expiry), it converts: expiry
 extends 5 sessions from conversion and it arms a PULLBACK entry that
-fires on the first subsequent stabilization poll (>=10:00 AM ET, open
+fires on the first subsequent stabilization poll (core hours only,
+>=10:00 AM and <4:00 PM ET, open
 within +/-5% of prior close, intraday low above the washout low) where
 price is >=3% below the hold-period highest close. Converted entries
 size at HALF the normal notional (extended momentum = weaker entry) and
@@ -53,6 +57,9 @@ PENDING_DIR = Path(__file__).resolve().parent.parent / "thesis" / "pending"
 
 GAP_PCT = 5.0       # today's open must be within +/-5% of prior close
 EARLIEST_HHMM = 1000  # no trigger fires in the first 30 min of the session
+LATEST_HHMM = 1600    # core hours only: no fire at/after 4:00 PM ET
+                      # (explicit 2026-12-04; entries never fire in the
+                      # extended/night session — see RULES_CHANGELOG)
 
 # Gap-and-hold conversion (rule 2026-12-04)
 HOLD_CLOSES = 2            # consecutive closes above reference_close
@@ -138,6 +145,9 @@ def evaluate_trigger(trig: dict, price: float, today_open: float | None,
     """
     if hhmm_et < EARLIEST_HHMM:
         return False, "before 10:00 ET — open noise, not stabilization"
+    if hhmm_et >= LATEST_HHMM:
+        return False, ("at/after 16:00 ET — triggers fire in core hours "
+                       "only, never in the extended/night session")
     if prev_close is None or today_open is None or today_low is None:
         return False, "missing open/low/prev-close — cannot judge, no fire"
     if abs(today_open / prev_close - 1) * 100 > GAP_PCT:

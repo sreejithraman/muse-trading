@@ -688,3 +688,67 @@ Newest entries go at the top.
   decision within a month. Queued names that the session keeps ruling
   out for the same reason mean the filter is wrong, not that the session
   is timid.
+
+---
+
+## 2026-12-04 — 23/5 overnight watch: headline-watch extends verify-and-queue; circuit-watch and triggers stay core-hours
+
+- **What:** (1) `headline-watch` gate widened from weekdays
+  9:30 AM–4:00 PM ET to the 23/5 session: Sunday 9:00 PM ET through
+  Friday 8:00 PM ET, daily 8:00–9:00 PM ET pause respected (no polls
+  8–9 PM any day, none Fri 8 PM–Sun 9 PM), 15-min cadence unchanged,
+  core-hours behavior unchanged. Worker prompt gains an overnight
+  clause: 8:00 PM–7:00 AM ET (outside extended hours) the worker
+  verifies the story and queues to the idea inbox / writes the plan
+  for the 7:00 AM pre-market and 8:00 AM queued check — it does NOT
+  place orders overnight, even on a thesis-breaking headline.
+  Core/extended hours (7:00 AM–8:00 PM ET) keep the
+  act-under-standing-authority prompt. Dedupe/materiality unchanged;
+  source-outage streaks count actual polls only (the poll module is
+  never invoked while the gate is closed), so the weekend pause
+  cannot false-fire an outage. (2) Safety hardening:
+  `triggers.py evaluate_trigger` gains an explicit core-hours upper
+  bound (`LATEST_HHMM = 1600`, no fire at/after 4:00 PM ET) for both
+  stabilization and converted pullback entries — previously the
+  circuit-watch hook's 16:00 gate was the only thing keeping
+  triggers core-hours. No-op for current behavior, validated.
+- **Why:** Robinhood's 23/5 session starts Sunday Dec 6, 9:00 PM ET.
+  The audit (2026-12-04) found the book mostly can't trade overnight
+  anyway: GRAB is NOT overnight-tradable via Robinhood MCP
+  (`all_day_tradability: untradable`; extended hours 7 AM–8 PM ET
+  limit whole-share is the widest), SOFI equity IS on the 24 Hour
+  Market ATS list but we hold the SOFI LEAP and options have no
+  overnight session, and the resting GRAB take-profit (33 sh @ $3.88
+  GTC) is regular-hours only. What overnight coverage buys is
+  *cause* awareness — verify a story and have the plan written
+  before the 7 AM pre-market instead of discovering it at 9:40 —
+  not execution. `circuit-watch` deliberately stays core-hours:
+  its Yahoo field (`meta.regularMarketPrice`) freezes at the 4 PM
+  close (`meta.fulldayPrice` tracks extended hours), so overnight
+  price polls would read stale as live; extension only after a
+  Sunday-night probe proves overnight prints + a fulldayPrice
+  switch + wider bands. Board refresh hours, the 8 AM premarket
+  check, and the resting take-profit are unchanged. Mu$e's call
+  under standing improvement latitude, reported to Sreejith
+  2026-12-04.
+- **Named failure mode:** overnight noise wakes training everyone to
+  ignore the hook — mitigated by the unchanged materiality filter +
+  dedupe (the overnight universe is the same ≤12 names); and acting
+  on a thin overnight book — mitigated by verify-and-queue (no
+  overnight orders at all; market/stop orders don't exist overnight
+  and headline entries into a thin book are the chasing the entry
+  bar forbids). Validated 2026-12-04 before the Sunday start: gate
+  logic 21/21 simulated timestamps (Sun 20:59 closed / 21:00 open,
+  Mon 03:00 open, Mon 20:30 closed, Fri 20:30 closed, Sat closed);
+  live poll + hook dry-run Fri 19:22 ET fetched EDGAR 619 / Yahoo
+  129 / Google 153 items across 7 symbols, silent, streaks 0;
+  trigger checks 21/21 including 16:00 and 21:00 no-fire for both
+  stabilization and converted pullback.
+- **Judged by:** the Oct 16 ablation bar — cut the overnight
+  extension if it doesn't change a decision within a month.
+  Overnight wakes that end in dismissals get counted; a queue that
+  the morning session never uses means the night watch is noise,
+  not coverage. The Sunday-night probe (GRAB/SOFI tradability list
+  re-check, Yahoo fulldayPrice/5m overnight prints, Robinhood
+  last_non_reg_trade_price timestamps 9 PM–4 AM) decides whether
+  circuit-watch ever earns the same extension.
