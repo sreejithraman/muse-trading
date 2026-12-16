@@ -752,3 +752,68 @@ Newest entries go at the top.
   re-check, Yahoo fulldayPrice/5m overnight prints, Robinhood
   last_non_reg_trade_price timestamps 9 PM–4 AM) decides whether
   circuit-watch ever earns the same extension.
+
+## 2026-12-05 — Headline poll actually watches NVDA; NT late notices surface
+
+- **What:** `headline_poll.py` universe gains a dated `WATCH_ONLY`
+  list (NVDA, with removal condition: once the Dec 9 10-Q is judged
+  and the stance re-ruled, or it becomes held/PENDING); EDGAR filter
+  adds NT 10-Q / NT 10-K; materiality filter tightened from the
+  validation dry run (product-recall context required — bare
+  "recall" matched testimony coverage; fund-flow listicles
+  "loading up on / here's what to buy" rejected). Board
+  `market_events.yaml` Dec 9 now carries the NVDA 10-Q extension
+  deadline. The already-reported NT accession
+  (0001045810-26-000095) was seeded into the seen-store so Sunday
+  night's first poll doesn't re-wake on known news.
+- **Why:** NVDA is PROCESSED watch-only in the idea inbox — not a
+  holding, not PENDING — so neither universe route ever included
+  it. The poll built after S&P's Nov 25 CreditWatch miss on NVDA
+  was not watching NVDA, and Friday's NT 10-Q (material weaknesses;
+  10-Q due Dec 9) surfaced outside the hook, hours after Sreejith
+  was told headline-watch would watch Sunday night's NVDA reaction.
+  A watch-only name with a live dated test needs cause coverage;
+  a late-filing notice is itself a material unexpected catalyst.
+  Fix under standing latitude (2026-11-24: fix noticed mistakes,
+  report what changed).
+- **Named failure mode:** watch-only list accreting stale names and
+  waking on mega-cap noise — mitigated by the dated removal
+  condition in code, the ≤12 cap (holdings/PENDING take priority),
+  and the unchanged materiality filter + dedupe. Validated
+  2026-12-05: universe 8 symbols incl. NVDA; selftest 24/24; live
+  dry run surfaced the NT 10-Q from EDGAR directly, then silent
+  after seeding (EDGAR 682 / Yahoo 148 / Google 182 fetched,
+  streaks 0).
+- **Judged by:** same ablation bar as the poll itself — if NVDA
+  wakes end in dismissals and change no decision by the Dec 9
+  re-ruling, it comes off the list then.
+
+## 2026-12-06 — First overnight headline poll woke 4/4 false; relevance gate + DOJ-statement pattern
+
+- **What:** The first 23/5 poll (Sun 21:13 ET) ran on gate with NVDA
+  in the universe and all sources healthy — and woke on four false
+  positives: a Fool ETF listicle tagged mna for AVGO and NVDA (bare
+  "to buy"), an Australian SMSF court ruling tagged legal for ADBE,
+  and a Porsche recall tagged recall_safety for ADBE. Meanwhile AG
+  Blanche's Sunday statement ("no evidence Huang or Nvidia broke
+  laws") matched no category. Fixes in `headline_poll.py`: (1)
+  relevance gate — a non-EDGAR headline must name the ticker or a
+  distinctive company-name token in its title; (2) listicle noise
+  broadened to "best ... to buy" and "ETFs/stocks to buy for YYYY";
+  (3) legal category gains DOJ/AG criminal-exposure statements,
+  exculpatory included. Selftest 36/36 (incl. the four false wakes
+  as relevance controls and the Blanche headline as a legal
+  positive); live dry run silent, streaks 0.
+- **Why:** Per-symbol feeds return loosely related items; category
+  keywords alone wake on other companies' news. A watch that cries
+  wolf on night one trains dismissal of the real wake — the exact
+  failure the poll was built to prevent (Nov 25 CreditWatch miss).
+  Fix under standing latitude (2026-11-24).
+- **Named failure mode:** relevance gate drops a material headline
+  naming only an executive ("CEO steps down", no company name);
+  EDGAR filings are exempt from the gate, and sessions still scan
+  overnight news. Items already in the seen-store (incl. the
+  Blanche headline) will not re-wake under the new patterns.
+- **Judged by:** overnight wake precision over the next month
+  (ablation bar unchanged); any missed material headline that the
+  gate dropped gets logged here and the gate re-ruled.

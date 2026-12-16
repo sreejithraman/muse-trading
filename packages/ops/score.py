@@ -950,16 +950,23 @@ def fetch_today_fills() -> list[dict]:
 
 def classify_fills(fills: list[dict], equity_syms: set[str],
                    option_underlyings: set[str]) -> list[dict]:
-    """Attach the cash multiplier: equity 1x, option contracts 100x.
+    """Attach the cash multiplier (always 1x) and fill kind.
+
+    get_pnl_trade_history reports price in total dollars for option
+    closes (SOFI LEAP sold 2026-12-15: quantity 1, price 234 — the
+    $2.34 premium x 100 already applied), so quantity x price is the
+    cash flow for both kinds; no 100x contract multiplier.
 
     An option close is a trade in an underlying with no equity position
-    and an open option thesis in that underlying. Anything else is
+    and an option thesis in that underlying. Anything else is
     unclassifiable — the session gaps rather than guessing the cash flow.
 
     equity_syms covers live positions PLUS names held at the prior
     close: a fill that closes a position (a morning exit, scored after
     the close) is unclassifiable against live positions alone, because
-    the name is already gone from the book.
+    the name is already gone from the book. option_underlyings likewise
+    covers EXITED theses: a same-day option close flips its thesis to
+    EXITED before scoring runs (2026-12-15 SOFI gap).
     """
     out = []
     for f in fills:
@@ -967,7 +974,7 @@ def classify_fills(fills: list[dict], equity_syms: set[str],
         if sym in equity_syms:
             f["mult"], f["kind"] = 1, "equity"
         elif sym in option_underlyings:
-            f["mult"], f["kind"] = 100, "option"
+            f["mult"], f["kind"] = 1, "option"
         else:
             raise ScoreError(
                 f"Unclassifiable fill today: {sym} {f['side']} "
@@ -1163,8 +1170,10 @@ def score_today(dry_run: bool = False, force: bool = False) -> int:
             # from the live book by scoring time.
             {p["symbol"] for p in pos_data.get("positions", [])}
             | set(prior.get("positions", {})),
-            {t for t, th in theses.items()
-             if th.position and th.position.contracts})
+            # All theses incl. EXITED: a same-day option close flips
+            # its thesis to EXITED before scoring (2026-12-15 SOFI).
+            {t.ticker for t in load_all()
+             if t.position and t.position.contracts})
     except ScoreError as e:
         # Gap: append the note, stop, never estimate, no message.
         new_text = append_gap_note(text, today_iso, day_no, str(e), prior)

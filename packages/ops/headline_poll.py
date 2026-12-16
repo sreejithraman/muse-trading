@@ -15,11 +15,14 @@ cause-side twin of circuit-watch.
 Universe: the same daily watchlist the morning session emits for
 circuit-watch (~/hooks/state/watchlist.json: holdings levels + armed
 trigger symbols), plus tickers on PENDING lines of the idea inbox when
-present. Capped — small universe by design.
+present, plus WATCH_ONLY below — names ruled watch-only (not held, not
+PENDING) whose dated tests still need cause coverage. Capped — small
+universe by design.
 
 Sources (all public, no keys; verified live from this VM 2026-12-04):
-  1. SEC EDGAR submissions API per CIK: 8-K (with item numbers) and
-     SC 13D / SC 13D/A filings. Ticker->CIK via company_tickers.json,
+  1. SEC EDGAR submissions API per CIK: 8-K (with item numbers),
+     SC 13D / SC 13D/A, and NT 10-Q / NT 10-K late-filing notices.
+     Ticker->CIK via company_tickers.json,
      cached in the hook state dir, refreshed weekly.
   2. Yahoo Finance per-ticker headline RSS.
   3. Google News RSS search per ticker (last day).
@@ -75,6 +78,15 @@ IDEA_INBOX = (HOME / "workspace/goals/agentic-account-trading-operation"
               / "hidden_files/idea-inbox.md")
 
 MAX_UNIVERSE = 12
+# Watch-only names with a live dated test (added 2026-12-05): NVDA is
+# PROCESSED watch-only in the idea inbox, so neither the watchlist nor
+# the PENDING parse ever included it — the poll built after S&P's
+# Nov 25 CreditWatch miss on NVDA was not actually watching NVDA, and
+# Friday's NT 10-Q (material weaknesses, 10-Q due Dec 9 under the
+# 12b-25 extension) surfaced outside the hook. Remove NVDA once the
+# Dec 9 10-Q is judged and the stance is re-ruled, or when it becomes
+# a holding / PENDING name (then it enters via those routes anyway).
+WATCH_ONLY = ["NVDA"]
 WAKE_WINDOW_HOURS = 72
 SEEN_PRUNE_DAYS = 7
 OUTAGE_STREAK = 20          # ~5h of 15-min polls ≈ a full session
@@ -101,6 +113,13 @@ CATEGORIES: list[tuple[str, list[str]]] = [
     ("legal", [
         r"\b(lawsuit|sued|litigation|class action|verdict|ruling|injunction|settlement|subpoena|indict)",
         r"\bcourt\b.*\b(rules?|orders?|blocks?|upholds?|dismiss)",
+        # DOJ/AG statements on criminal exposure are material even when
+        # exculpatory (Blanche 2026-12-06: "no evidence Huang or Nvidia
+        # broke laws" matched nothing, while unrelated legal/recall
+        # headlines woke the first overnight poll).
+        r"\b(doj|justice department|attorney general)\b.*\b(no evidence|evidence|investigat\w*|charges?|crime|criminal)",
+        r"\bno evidence\b.*\b(crime|criminal|broke|violat\w*|wrongdoing)",
+        r"\bbroke (the )?laws?\b",
     ]),
     ("mna", [
         r"\b(merger|acquisition|acquires?|acquiring|takeover|buyout|to buy|agrees to buy|deal to buy)\b",
@@ -119,7 +138,13 @@ CATEGORIES: list[tuple[str, list[str]]] = [
         r"\b(ceo|cfo|chief executive|chief financial|president|chairman)\b[^.]{0,40}\b(resign|depart|step|leave|oust|fired|retire|transition)",
         r"\b(resigns?|steps down|departure) of\b[^.]{0,30}\b(ceo|cfo|chief)",
     ]),
-    ("recall_safety", [r"\brecall(s|ed|ing)?\b", r"safety (probe|investigation|halt)"]),
+    # Product recalls only: bare "recall" matched testimony coverage
+    # ("did not recall key details", NVDA 2026-12-05 dry run).
+    ("recall_safety", [
+        r"\bproduct recall\b", r"\brecall of\b",
+        r"\b(recalls?|recalled|recalling)\b[^.]{0,40}\b(product|vehicle|drug|device|units?|models?|batter\w*|chips?|gpus?|cars?|trucks?)\b",
+        r"safety (probe|investigation|halt)",
+    ]),
     ("short_report", [
         r"short (seller|report|position)", r"\b(hindenburg|muddy waters|citron|spruce point)\b",
         r"accounting (fraud|irregularit|probe|restate)", r"restat(e|es|ement)\b.*\b(earnings|financial|results)",
@@ -156,6 +181,20 @@ NOISE_PATTERNS = [
     r"maintains? (buy|sell|hold|overweight|underweight|neutral) rating",
     r"analyst (rating|ratings) (roundup|recap)", r"stocks? to (buy|watch) (now|today|this)",
     r"if you'?d invested", r"millionaire", r"could .* double in \d+ years",
+    # Fund-flow listicles ("Ark is selling X and loading up on Y —
+    # here's what to buy") matched mna's "to buy" (2026-12-05 dry run).
+    r"here'?s what to buy", r"loading up on",
+    # Fool-style buy listicles matched mna's "to buy" in the 2026-12-06
+    # pre-open dry run ("1 Reason to Buy Visa Stock...", "Best Quantum
+    # Computing Stock to Buy Before 2027"). Real M&A ("agrees to buy")
+    # has no "reason"/"best ... stock" framing and still matches.
+    r"^\d+ reasons? (to buy|why)\b", r"\bbest\b[^.]{0,60}\bstock to buy\b",
+    r"\breasons? to buy\b[^.]{0,40}\bstock\b",
+    # Same listicle shape without "stock": "The Best 3 ETFs to Buy for
+    # 2027..." woke the first overnight poll (2026-12-06 21:13 ET) as
+    # mna for both AVGO and NVDA via bare "to buy".
+    r"\bbest\b[^.]{0,60}\bto buy\b",
+    r"\b(etfs?|stocks?|funds?) to buy (for|before|in) \d{4}\b",
 ]
 
 _COMPILED_CATS = [(name, [re.compile(p, re.I) for p in pats])
@@ -176,6 +215,37 @@ def classify(title: str) -> str | None:
             if pat.search(t):
                 return name
     return None
+
+
+# Generic company-name tokens that prove nothing about relevance.
+_NAME_STOPWORDS = {
+    "technologies", "technology", "holdings", "therapeutics",
+    "pharmaceuticals", "incorporated", "corporation", "company",
+    "group", "international", "systems", "solutions", "inc", "ltd",
+    "corp", "plc", "the", "and",
+}
+
+
+def relevant(title: str, sym: str, company: str | None) -> bool:
+    """True if the headline actually names this symbol/company.
+
+    Per-symbol Yahoo/Google feeds return loosely related items: the
+    first overnight poll (2026-12-06 21:13 ET) woke on a Porsche
+    recall and an Australian SMSF court ruling, both tagged ADBE.
+    A material category in the title is not enough — the title must
+    name the ticker or a distinctive company-name token. Tradeoff:
+    a material headline naming only an executive ("CEO steps down")
+    with no company name is dropped; EDGAR still covers filings.
+    """
+    tokens = {sym.lower()}
+    if company:
+        for tok in re.findall(r"[A-Za-z][A-Za-z&'-]+", company):
+            low = tok.lower().strip("'-")
+            if len(low) >= 3 and low not in _NAME_STOPWORDS:
+                tokens.add(low)
+    title_tokens = {t.lower().strip("'-")
+                    for t in re.findall(r"[A-Za-z][A-Za-z&'-]+", title)}
+    return bool(tokens & title_tokens)
 
 
 # --- fetching ------------------------------------------------------------
@@ -250,7 +320,11 @@ def edgar_filings(sym: str, cik: int) -> list[dict]:
     forms = rec.get("form", [])
     out = []
     for i, form in enumerate(forms):
-        if form not in ("8-K", "SC 13D", "SC 13D/A"):
+        # NT 10-Q / NT 10-K: a late-filing notice is itself a material
+        # unexpected catalyst (NVDA's 2026-12-04 notice disclosed
+        # material weaknesses) and must surface from EDGAR directly,
+        # not wait for headline coverage of it.
+        if form not in ("8-K", "SC 13D", "SC 13D/A", "NT 10-Q", "NT 10-K"):
             continue
         acc = rec["accessionNumber"][i]
         items = rec.get("items", [""] * len(forms))[i] or ""
@@ -292,6 +366,9 @@ def universe() -> list[str]:
                         syms.append(tok)
     except Exception:
         pass
+    for sym in WATCH_ONLY:
+        if sym not in syms:
+            syms.append(sym)
     return syms[:MAX_UNIVERSE]
 
 
@@ -377,6 +454,8 @@ def poll(dry_run: bool = False) -> tuple[list[dict], dict]:
                     category = ("activist_stake" if "13D" in item["form"]
                                 else "sec_filing_8k")
                 else:
+                    if not relevant(item["title"], sym, company):
+                        continue
                     category = classify(item["title"])
                     if category is None:
                         continue
@@ -444,6 +523,38 @@ SELFTEST = [
     ("SoFi Technologies (NASDAQ:SOFI) Stock Price Down 2.2% - What's Next?", None),
     ("Prediction: SoFi Could Have a New Growth Engine by 2027", None),
     ("Why Is Grab (GRAB) Down 14.9% Since Last Earnings Report?", None),
+    # 2026-12-05 dry-run false positives, now rejected; true recall kept
+    ("Cathie Wood of Ark Invest Is Selling Nvidia and Loading Up on Crypto Stocks. Here's What to Buy Right Now.", None),
+    ("Nvidia CEO Huang told House lawmakers he did not recall key Megaspeed details nearly 140 times", None),
+    ("Nvidia recalls Blackwell GPU units over overheating reports", "recall_safety"),
+    # 2026-12-06 pre-open dry-run listicles, now rejected; real "to buy"
+    # M&A kept as the positive control.
+    ("1 Reason to Buy Visa Stock as Holiday Shopping Hits a Record", None),
+    ("1 Reason Alphabet Could Be the Best Quantum Computing Stock to Buy Before 2027", None),
+    ("Broadcom agrees to buy VMware for $61 billion in cash and stock", "mna"),
+    # 2026-12-06 first overnight poll: listicle noise + the material
+    # headline the filter missed.
+    ("The Best 3 ETFs to Buy for 2027 That Don't Lean on AI Stocks", None),
+    ("Blanche says there is no evidence Huang or Nvidia broke laws as lawmakers continue to cast doubts over the company", "legal"),
+]
+
+# (title, symbol, company, expected relevant) — 2026-12-06 overnight
+# false wakes were relevance failures, not category failures.
+RELEVANCE_SELFTEST = [
+    ("Porsche recalls Panamera and 911 models over airbag fault - Türkiye Today",
+     "ADBE", "ADOBE INC.", False),
+    ("Court ruling casts doubt on viability of EET election - SMSF Adviser",
+     "ADBE", "ADOBE INC.", False),
+    ("Adobe faces class action lawsuit over subscription fees",
+     "ADBE", "ADOBE INC.", True),
+    ("Class action lawsuit filed against SOFI over disclosures",
+     "SOFI", "SoFi Technologies, Inc.", True),
+    ("Nvidia recalls Blackwell GPU units over overheating reports",
+     "NVDA", "NVIDIA CORP", True),
+    ("Corcept receives complete response letter from FDA",
+     "CORT", "CORCEPT THERAPEUTICS INC", True),
+    ("Therapeutics company receives complete response letter from FDA",
+     "CORT", "CORCEPT THERAPEUTICS INC", False),
 ]
 
 
@@ -454,7 +565,14 @@ def selftest() -> int:
         ok = got == expected
         fails += 0 if ok else 1
         print(f"{'PASS' if ok else 'FAIL'}  expected={expected} got={got}  {title}")
-    print(f"{len(SELFTEST) - fails}/{len(SELFTEST)} passed")
+    total = len(SELFTEST)
+    for title, sym, company, expected in RELEVANCE_SELFTEST:
+        got = relevant(title, sym, company)
+        ok = got == expected
+        fails += 0 if ok else 1
+        total += 1
+        print(f"{'PASS' if ok else 'FAIL'}  relevant expected={expected} got={got}  [{sym}] {title}")
+    print(f"{total - fails}/{total} passed")
     return 1 if fails else 0
 
 

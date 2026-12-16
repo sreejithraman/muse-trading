@@ -48,6 +48,10 @@ VERIFIED_CATALYSTS: dict[str, tuple[str, str]] = {
     # original draft): CRWD Q3 FY27 results AMC Dec 1, 2026 — Business Wire
     # release via Nasdaq, confirmed on Zacks earnings calendar.
     "CRWD": ("2026-12-01", "Q3 FY27 earnings, after close"),
+    # Verified 2026-12-15 by the spiky-scan worker: UNH 2026 Enterprise
+    # Summit Wed Dec 16, 2026, 8:00 a.m. ET — company release Dec 14
+    # (unitedhealthgroup.com newsroom; Business Wire 20261214085005).
+    "UNH": ("2026-12-16", "2026 Enterprise Summit, 8:00 a.m. ET"),
 }
 
 DRAW_DOWN_PCT = -25.0   # vs 3-month high: the spikiness bar

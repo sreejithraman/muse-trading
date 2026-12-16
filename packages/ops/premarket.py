@@ -7,8 +7,11 @@ brief note the session can read — ONLY if something moved. Silent otherwise.
 
 Flags a name when, vs its previous close:
   - premarket move >= 5% either way, OR
-  - (armed trigger only) premarket price is outside [washout_low, max_price]
-    — the trigger is dead or un-fireable before the open.
+  - (armed trigger only) premarket price is outside its firing band
+    [washout_low, max_price] — or, for a gap-and-hold converted trigger,
+    above the pullback level (hold_high_close less PULLBACK_PCT; the
+    original max_price no longer applies) or already inside pullback
+    range. The trigger is dead, un-fireable, or live before the open.
 
 The script does prices only. News triage is the cron worker's job, only for
 flagged names (browser.search). The script never places orders.
@@ -130,13 +133,33 @@ def evaluate(names: dict[str, dict],
             entry = raw.get("entry") or {}
             try:
                 wl = float(entry["washout_low"])
-                mx = float(entry["max_price"])
-                if pm > mx:
-                    reasons.append(f"premarket ${pm:.2f} above max price "
-                                   f"${mx:.2f} — trigger un-fireable today")
-                elif pm < wl:
+                conv = trigger_mod._conversion(raw)
+                if pm < wl:
                     reasons.append(f"premarket ${pm:.2f} below washout low "
                                    f"${wl:.2f} — stabilization broken")
+                elif conv:
+                    # Converted (gap-and-hold): max_price/reference_close
+                    # no longer apply; the pullback level is the ceiling
+                    # (triggers.evaluate_trigger, rule 2026-12-04).
+                    hold_high = float(conv["hold_high_close"])
+                    level = hold_high * (1 - trigger_mod.PULLBACK_PCT / 100)
+                    if pm > level:
+                        reasons.append(
+                            f"premarket ${pm:.2f} above pullback level "
+                            f"${level:.2f} ({trigger_mod.PULLBACK_PCT:.0f}% "
+                            f"below hold high ${hold_high:.2f}) — no "
+                            f"pullback yet, trigger can't fire unless it "
+                            f"dips to the level")
+                    else:
+                        reasons.append(
+                            f"premarket ${pm:.2f} at/below pullback level "
+                            f"${level:.2f} — converted trigger is in "
+                            f"firing range if the hook's gap/low checks pass")
+                else:
+                    mx = float(entry["max_price"])
+                    if pm > mx:
+                        reasons.append(f"premarket ${pm:.2f} above max price "
+                                       f"${mx:.2f} — trigger un-fireable today")
             except (KeyError, TypeError, ValueError):
                 pass
         if reasons:
