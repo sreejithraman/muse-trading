@@ -7,35 +7,41 @@
 #
 # PUBLIC-SYNCABLE: no account numbers, positions, or thesis details.
 # Event text is backdrop only — it must never imply a position action.
-- date: '2026-12-14'
-  event: Oracle (ORCL) earnings after close; NVDA response to Senate letter due; ASH meeting continues
-- date: '2026-12-15'
-  event: November PPI 8:30 AM ET; Anthropic (ANT) lockup tranche — up to ~303M shares eligible for sale
-- date: '2026-12-16'
-  event: November retail sales 8:30 AM ET; Jabil earnings before open; Lennar earnings after close
-- date: '2026-12-17'
-  event: Micron (MU) + Nike earnings after close; Accenture + CarMax earnings before open; Commerce Sec. Lutnick Senate Banking appearance; BoE + ECB decisions
-- date: '2026-12-18'
-  event: Quarterly options expiration (quad witching); last session under current Nasdaq-100 / S&P 500 lineups
 - date: '2026-12-21'
   event: Anthropic (ANT) joins the Nasdaq-100 before the open (GM, Hilton, Kimberly-Clark, Medline also in; CoreWeave, Alnylam, DexCom, Microchip, Old Dominion out); S&P 500 quarterly rebalance effective
 - date: '2026-12-22'
-  event: Paychex earnings before open; KB Home earnings after close; PDUFA — Mineralys lorundrostat (hypertension)
+  event: Paychex earnings before open; KB Home earnings after close; consumer confidence 10 AM ET; PDUFA — Mineralys lorundrostat (hypertension)
 - date: '2026-12-23'
-  event: November PCE + Q3 GDP third estimate 8:30 AM ET; PDUFA — Gilead/Arcellx anito-cel (multiple myeloma)
+  event: November PCE + Q3 GDP third estimate + durable goods 8:30 AM ET; PDUFA — Gilead/Arcellx anito-cel (multiple myeloma)
 - date: '2026-12-24'
   event: Early close 1 PM ET (Christmas Eve)
 - date: '2026-12-25'
   event: Markets closed (Christmas Day)
 - date: '2026-12-27'
-  event: PDUFA — Praxis relutrigine (SCN2A/SCN8A epilepsy); PDUFA — Viatris fast-acting meloxicam
+  event: PDUFA — Viatris fast-acting meloxicam
 - date: '2026-12-30'
   event: FOMC minutes 2 PM ET; PDUFA — Cogent bezuclastinib (systemic mastocytosis; extension expected)
 - date: '2027-01-01'
   event: Markets closed (New Year's Day)
 - date: '2027-01-05'
-  event: Anthropic (ANT) lockup tranche — up to ~303M shares eligible for sale
+  event: Anthropic (ANT) lockup tranche — up to ~303M shares eligible for sale; CES media days; Penguin Solutions earnings after close
+- date: '2027-01-06'
+  event: CES opens (Jan 6-9, Las Vegas); Jefferies + Applied Digital earnings after close; FDA goal — ImmunityBio Anktiva label expansion
+- date: '2027-01-07'
+  event: TD SYNNEX + Acuity earnings before open; Greenbrier earnings after close
 - date: '2027-01-08'
   event: December jobs report 8:30 AM ET
 - date: '2027-01-10'
   event: PDUFA — Roche Enspryng label expansion (MOGAD)
+- date: '2027-01-11'
+  event: J.P. Morgan Healthcare Conference begins (Jan 11-14, San Francisco)
+- date: '2027-01-13'
+  event: December CPI 8:30 AM ET; Infosys earnings
+- date: '2027-01-14'
+  event: December PPI 8:30 AM ET; JPMorgan + Citigroup earnings before open
+- date: '2027-01-15'
+  event: Bank of America earnings; monthly options expiration
+- date: '2027-01-18'
+  event: Markets closed (MLK Day)
+- date: '2027-01-19'
+  event: Anthropic (ANT) lockup tranche — up to ~353M shares eligible for sale; D.R. Horton earnings

@@ -72,7 +72,7 @@ def suggest(symbol: str, entry_price: float, equity: float,
     """
     if mode not in ("atr", "risk_cap"):
         raise ValueError(f"unknown sizing mode: {mode}")
-    vol, _ = _volatility(symbol)
+    vol, last_close = _volatility(symbol)
     scalar = 1.0
     if vol and vol > 0:
         scalar = max(MIN_SCALAR, min(MAX_SCALAR, TARGET_VOL / vol))
@@ -103,6 +103,10 @@ def suggest(symbol: str, entry_price: float, equity: float,
         "symbol": symbol,
         "entry_price": round(entry_price, 2),
         "vol_pct": round(vol * 100, 2) if vol else None,
+        # ATR(14) in dollars (vol x last close): the converted-trigger
+        # red-line floor (triggers.converted_red_line, rule 2026-12-23)
+        # reads it from here so one fetch prices both size and stop.
+        "atr": round(vol * last_close, 2) if vol and last_close else None,
         "size_scalar": round(scalar, 2),
         "qqq_regime": regime,
         "regime_scalar": regime_scalar,

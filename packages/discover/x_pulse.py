@@ -186,11 +186,22 @@ def digest(out_dir: str | Path | None = None,
 
 if __name__ == "__main__":
     import argparse
+    import sys
     ap = argparse.ArgumentParser()
     ap.add_argument("--sections", default=",".join(DAILY_SECTIONS),
                     help="comma-separated subset of: flow,catalysts,news,trending "
                          "('all' runs every section; default is the daily set)")
+    ap.add_argument("--force", action="store_true",
+                    help="run even on a market holiday (manual use; the "
+                         "scheduled run skips closed days so Grok quota "
+                         "is not burned ruling stale posts)")
     args = ap.parse_args()
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ops"))
+    import market_calendar
+    if not args.force and not market_calendar.is_trading_day(date.today()):
+        print(f"skipped: {market_calendar.closed_reason(date.today())} "
+              f"— no digest, no quota spent (rule 2026-12-24)")
+        raise SystemExit(0)
     want = tuple(QUERIES) if args.sections == "all" else tuple(
         s.strip() for s in args.sections.split(",") if s.strip() in QUERIES)
     p = digest(sections=want)

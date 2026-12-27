@@ -133,7 +133,12 @@ pullback entry firing on the first subsequent stabilization poll (core
 hours only, ≥10:00 AM and <4:00 PM ET, open within ±5%, low above
 washout low) with price ≥3% below the
 hold-period highest close. Converted entries size at half notional (~1.5%
-effective risk) and the red line re-anchors at the pullback low; max price
+effective risk) and the red line re-anchors at the pullback low, floored
+to at least 1x ATR(14) below entry and never below the registered red
+line (`triggers.converted_red_line()`, rule 2026-12-23 — the raw
+pullback-low anchor put NVDA's stop ~0.2x ATR from entry and it
+noise-triggered within a day; sizing uses the floored line's stop
+distance, so the risk cap shrinks notional when it binds); max price
 and reference-close checks do not apply to the pullback. No pullback within
 the 5-session window → it dies as before. Conversion state lives in the
 pending YAML (`entry.conversion`), advanced by `checkin.py

@@ -101,7 +101,9 @@ expiry — it converts (state written to `entry.conversion` by
   hold continues);
 - converted entries size at **half** the normal notional (~1.5%
   effective risk — extended momentum is a weaker entry) and the red
-  line **re-anchors at the pullback low** at fire time;
+  line **re-anchors at the pullback low** at fire time, floored to
+  at least **1x ATR(14) below entry** and never below the registered
+  red line (`triggers.converted_red_line()`, rule 2026-12-23);
 - max price and reference-close checks do not apply to the pullback —
   the pullback depth plus half size are the guards;
 - no pullback within the 5-session window → it dies as before.

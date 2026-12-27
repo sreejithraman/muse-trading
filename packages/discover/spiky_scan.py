@@ -40,7 +40,11 @@ VERIFIED_CATALYSTS: dict[str, tuple[str, str]] = {
     "MRVL": ("2026-12-01", "Q3 FY27 earnings, after close"),
     "ORCL": ("2026-12-14", "Q2 FY27 earnings, after close"),
     "MLYS": ("2026-12-22", "PDUFA lorundrostat"),
-    "AMD": ("2026-12-01", "UBS Global Technology and AI Conference (weak)"),
+    # Verified 2026-12-24 by the spiky-scan worker (AMD newly watch,
+    # -26.0% drawdown): CES 2027 press-conference keynote Tue Jan 5, 2027,
+    # 10:00 a.m. PT — amd.com/en/corporate/events/ces.html. Q4 earnings
+    # only estimated Feb 2, 2027 (Zacks, unconfirmed, >30d out), not added.
+    "AMD": ("2027-01-05", "CES 2027 press-conference keynote (weak)"),
     "AVGO": ("2026-12-09", "earnings (estimated)"),
     "NVDA": ("2026-12-01", "Huang House interview"),
     "DELL": ("2026-11-24", "Q3 FY27 earnings, after close"),
@@ -100,7 +104,16 @@ def classify(row: dict, today: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--force", action="store_true",
+                    help="run even on a market holiday (manual use)")
     args = ap.parse_args()
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ops"))
+    import market_calendar
+    if not args.force and not market_calendar.is_trading_day(date_cls.today()):
+        print(f"skipped: {market_calendar.closed_reason(date_cls.today())} "
+              f"— no scan on a closed day (rule 2026-12-24)")
+        return 0
 
     today = date_cls.today().isoformat()
     rows = []

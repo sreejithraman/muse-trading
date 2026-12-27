@@ -129,7 +129,19 @@ def evaluate(names: dict[str, dict],
             reasons.append(f"premarket {move:+.1f}% vs prev close "
                            f"${prev:.2f} -> ${pm:.2f}")
         raw = info["pending"]
-        if raw and raw.get("status") == "armed":
+        # An armed-but-expired trigger (status flips lag the calendar)
+        # still earns a move flag — today is usually its post-event
+        # ruling day — but it must never be described as fireable.
+        # (2026-12-18: MU expired Dec 17 by design, yet the note called
+        # it "in firing range" because expiry was never checked here.)
+        expires = str((raw or {}).get("expires") or "")
+        if (raw and raw.get("status") == "armed" and expires
+                and expires < date_cls.today().isoformat()):
+            if reasons:
+                reasons.append(
+                    f"trigger expired {expires} — any entry today is a "
+                    f"fresh judged ruling, not a mechanical fire")
+        elif raw and raw.get("status") == "armed":
             entry = raw.get("entry") or {}
             try:
                 wl = float(entry["washout_low"])
@@ -141,7 +153,18 @@ def evaluate(names: dict[str, dict],
                     # Converted (gap-and-hold): max_price/reference_close
                     # no longer apply; the pullback level is the ceiling
                     # (triggers.evaluate_trigger, rule 2026-12-04).
+                    # triggers.advance() ratchets hold_high_close to the
+                    # highest close since conversion, but it runs at the
+                    # 9:40 check-in — after this 8:00 note. Yesterday's
+                    # close (prev_close) is the newest bar advance() will
+                    # fold in today, so judge against the ratcheted level
+                    # the hook will actually use, not the stored one.
+                    # (2026-12-17: MU stored $743.26 -> $720.96 level,
+                    # but Dec 16's $801.79 close ratchets it to $777.74.)
                     hold_high = float(conv["hold_high_close"])
+                    ref = float(entry.get("reference_close") or 0)
+                    if prev > ref:
+                        hold_high = max(hold_high, prev)
                     level = hold_high * (1 - trigger_mod.PULLBACK_PCT / 100)
                     if pm > level:
                         reasons.append(
@@ -173,7 +196,17 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--test-quotes", default=None)
+    ap.add_argument("--force", action="store_true",
+                    help="run even on a market holiday (manual use)")
     args = ap.parse_args()
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import market_calendar
+    if (not args.force and not args.test_quotes
+            and not market_calendar.is_trading_day(date_cls.today())):
+        print(f"skipped: {market_calendar.closed_reason(date_cls.today())} "
+              f"— no premarket on a closed day (rule 2026-12-24)")
+        return 0
 
     names = queued_names()
     if args.test_quotes:

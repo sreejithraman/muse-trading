@@ -10,6 +10,51 @@ Newest entries go at the top.
 
 ---
 
+## 2026-12-23 — Converted-trigger red line gets a volatility floor; hook bracket split written down
+
+- **What:** A converted pullback entry's red line is now
+  `triggers.converted_red_line(entry, pullback_low, atr, registered_red_line)`:
+  the pullback-low anchor, floored to at least 1x ATR(14) below entry,
+  never widened past the registered red line (the thesis kill bounds
+  it). Sizing uses the floored line's stop distance, so the wider stop
+  is paid for in smaller notional whenever the 3% risk cap binds
+  (NVDA replay: 1 share risking $9.07, 0.55% of equity, vs $1.89
+  before — more risk than the noise stop, still far inside the
+  ~1.5% half-size budget); the mechanical take-profit stays entry +
+  2x the (floored) stop
+  distance. `size.py suggest()` now returns `atr` in dollars so one
+  fetch prices both size and stop. No ATR, or a pullback low already
+  at/below the registered kill, stands the worker down loudly instead
+  of entering behind a blind tight stop. The circuit-watch hook prompt
+  now says all of this, and also writes down the split bracket the
+  Dec 21 GBX/JEF fills had to improvise (broker rejects a take-profit
+  overlapping a full-qty stop as shares held: TP on floor(qty/2), stop
+  on the remainder, TP shares session-monitored against the red line;
+  qty 1 = full stop, session-monitored TP) plus the Dec 22 stop-order
+  verification (type `stop_market`, confirm `trigger: stop`, non-null
+  `stop_price`, resting state, unchanged position).
+- **Why:** NVDA's converted entry Dec 22 ($135.78) anchored its stop at
+  the $133.89 pullback low — $1.89, ~0.2x the $9.07 ATR, inside one
+  normal day's range for a 6.7%-ATR name. It fired at the next open
+  (realized -$0.85) with the thesis kill ($124.50) never approached:
+  the bracket measured noise, not invalidation. The postmortem flagged
+  the floor the same morning; this ships it before the next converted
+  trigger can fire. Fix under standing latitude (2026-11-24: fix
+  noticed mistakes, report what changed). Validated:
+  `packages/ops/test_triggers.py` 7/7, including the NVDA case
+  (floored line $126.71) and the kill-bound and stand-down edges.
+- **Named failure mode:** a 1x-ATR stop still touches on an ordinary
+  adverse day more often than a structural line would, and the wider
+  stop pushes the 2x take-profit further away — fewer, later
+  mechanical exits both ways. Bounded by half size, the risk cap, and
+  the registered kill; if converted entries now routinely ride to the
+  kill instead of stopping, the floor is too wide and gets re-ruled.
+- **Judged by:** the next converted fills — stop distance at entry in
+  ATR units, whether exits are thesis-shaped rather than next-open
+  noise, and the QQQ ledger. Ablation bar unchanged.
+
+---
+
 ## 2026-11-23 — SOFI re-eval line re-anchored $13.50 → $12.48 after the trigger fired
 
 - **What:** SOFI closed Friday Nov 20 at $12.48, below the $13.50 close-based re-eval line — the trigger fired as written. Monday's 9:40 session ran the re-eval in writing and held (no exit): the break was a tape washout close (QQQ -19.9% off peak, VIX 35.89), no SOFI company fact changed, the tape reversed Monday morning (SOFI +7% off the close, NVDA +31% on Huang's reinstatement), and the LEAP's own -50% premium exit ($2.15) sits $0.90 below the $3.05 mark. The spent $13.50 line is replaced in SOFI.yaml by a close below $12.48 (Friday's close, fresh 52-wk low after the relief rally fails) as the new re-eval trigger; the -50% premium exit is unchanged.
@@ -817,3 +862,53 @@ Newest entries go at the top.
 - **Judged by:** overnight wake precision over the next month
   (ablation bar unchanged); any missed material headline that the
   gate dropped gets logged here and the gate re-ruled.
+
+## 2026-12-24 — Market calendar in code: holidays skip discovery, triggers respect the actual close
+
+- **What:** New `packages/ops/market_calendar.py` (NYSE/Nasdaq
+  2026–2027 holidays + 13:00 early closes, verified 2026-12-24
+  against the exchange lists). Wired into: `x_pulse.py`,
+  `spiky_scan.py`, `premarket.py` (closed day → print skip, exit 0,
+  `--force` for manual runs); `triggers.evaluate_trigger` (no fire
+  on a closed day, fire bound is the day's actual close — 13:00 on
+  an early-close day, not a flat 16:00); `_add_sessions` (converted
+  pullback deadlines count trading sessions, not weekdays).
+  Tests: `test_market_calendar.py` 8/8, `test_triggers.py` 7/7.
+- **Why:** The machinery knew weekdays only. The X digest burned
+  Grok quota on Thanksgiving ruling stale posts and was set to run
+  again Christmas Day and New Year's Day (quota already exhausted
+  twice); a trigger armed into an early-close day could have fired
+  in the extended session between 13:00 and 16:00. Fix under
+  standing latitude (2026-11-24), found on the Christmas Eve
+  morning look. Agent sessions (morning/midday/close) still run on
+  holidays as verification passes; only the quota/discovery/trigger
+  paths skip.
+- **Named failure mode:** table goes stale after 2027 — beyond it,
+  weekdays degrade to assumed full sessions (old behaviour), never
+  to skipping a real session. Extend annually.
+- **Judged by:** zero digest/scan runs on the next holiday
+  (2026-12-25, then 2027-01-01) and no trigger fire outside a live
+  session.
+
+## 2026-12-25 — Holiday gate on agent sessions: silent verification, no holiday reports
+
+- **What:** Morning/midday/close crons now open with a deterministic
+  `market_calendar.closed_reason()` check. On a market holiday the
+  morning run is a silent verification pass only (GTC brackets still
+  resting + thesis-breaking-news scan; no orders, no idea rulings, no
+  watchlist regen, report only on anomaly); midday and close end
+  immediately and silently. Scoring was already silent on holidays.
+- **Why:** The 2026-12-24 calendar fix skipped discovery/trigger paths
+  but left agent sessions running holidays "as verification passes" —
+  with no holiday mode written into their bodies, so Christmas Day was
+  set to produce a full morning report, a midday check on stale
+  quotes, and a close review of a close that never happened, all
+  repeating Dec 24's "brackets GTC through Christmas" message.
+  Verification keeps its value; the reporting doesn't. Fix under
+  standing latitude (2026-11-24), found on the Christmas morning look,
+  before the 9:40 run.
+- **Named failure mode:** a bracket expiring on a holiday goes
+  unreported if the morning verification itself fails silently —
+  mitigated by the anomaly-report clause (data failure = report).
+- **Judged by:** zero session reports on 2026-12-25 and 2027-01-01
+  unless a real anomaly exists; normal reports resume Mon 2026-12-28.

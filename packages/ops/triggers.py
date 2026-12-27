@@ -29,7 +29,11 @@ fires on the first subsequent stabilization poll (core hours only,
 within +/-5% of prior close, intraday low above the washout low) where
 price is >=3% below the hold-period highest close. Converted entries
 size at HALF the normal notional (extended momentum = weaker entry) and
-the red line re-anchors at the pullback low at fire time; the max_price
+the red line re-anchors at the pullback low at fire time, floored to at
+least 1x ATR(14) below entry (rule 2026-12-23: the raw pullback low put
+NVDA's stop ~0.2x ATR from entry, inside one normal day's range, and it
+noise-triggered within a day) and never below the registered red line
+(the thesis kill still bounds the widening); the max_price
 cap and reference-close check do not apply to the pullback (the pullback
 depth + half size are the guards). No pullback within the 5-session
 window -> it dies as before. Sreejith can cancel anytime (status:
@@ -46,6 +50,7 @@ pullback deadline).
 """
 from __future__ import annotations
 
+import math
 import re
 import sys
 from datetime import date as date_cls, timedelta
@@ -53,19 +58,29 @@ from pathlib import Path
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import market_calendar  # noqa: E402
+
 PENDING_DIR = Path(__file__).resolve().parent.parent / "thesis" / "pending"
 
 GAP_PCT = 5.0       # today's open must be within +/-5% of prior close
 EARLIEST_HHMM = 1000  # no trigger fires in the first 30 min of the session
-LATEST_HHMM = 1600    # core hours only: no fire at/after 4:00 PM ET
-                      # (explicit 2026-12-04; entries never fire in the
-                      # extended/night session — see RULES_CHANGELOG)
+LATEST_HHMM = 1600    # core hours only: no fire at/after the session
+                      # close (explicit 2026-12-04; entries never fire in
+                      # the extended/night session — see RULES_CHANGELOG).
+                      # The bound is the day's actual close: 13:00 on an
+                      # early-close day, no fire at all on a holiday
+                      # (rule 2026-12-24, market_calendar).
 
 # Gap-and-hold conversion (rule 2026-12-04)
 HOLD_CLOSES = 2            # consecutive closes above reference_close
 PULLBACK_PCT = 3.0         # fire >=3% below hold-period highest close
 CONVERTED_SIZE_FACTOR = 0.5
 PULLBACK_WINDOW_SESSIONS = 5  # expiry extends this many sessions
+CONVERTED_MIN_STOP_ATR = 1.0  # converted stop sits >= this many ATRs
+                              # below entry (rule 2026-12-23, NVDA
+                              # postmortem: raw pullback-low anchor was
+                              # ~0.2x ATR and noise-triggered)
 
 
 def load_pending() -> tuple[list[dict], list[str]]:
@@ -135,19 +150,73 @@ def armed_triggers(today: str | None = None) -> tuple[list[dict], list[str]]:
     return out, warnings
 
 
+def converted_red_line(entry_price: float, pullback_low: float,
+                       atr: float | None,
+                       registered_red_line: float | None = None) -> float:
+    """Red line for a converted pullback entry (rule 2026-12-23).
+
+    The pullback low is the structural anchor, but never tighter than
+    CONVERTED_MIN_STOP_ATR x ATR(14) below entry: a stop inside one
+    normal day's range is noise-triggered, not thesis-triggered (NVDA
+    2026-12-22: entry $135.78, pullback low $133.89, ATR $9.07 — the
+    $1.89 stop fired at the next open). Widening is bounded below by
+    the registered red line: the thesis kill is never widened past.
+    Sizing must use THIS line's stop distance, so the wider stop is
+    paid for in smaller notional whenever the risk cap binds (and
+    stays inside the cap when base notional binds instead).
+
+    Raises ValueError when ATR is unavailable (no blind tight stop —
+    the worker stands down and reports) or when the pullback low is
+    already at/below the registered kill (the entry premise is gone).
+    """
+    if entry_price <= 0 or pullback_low <= 0:
+        raise ValueError("entry_price and pullback_low must be positive")
+    if not atr or atr <= 0:
+        raise ValueError("ATR unavailable — cannot floor the converted "
+                         "red line; stand down, no blind tight stop")
+    if registered_red_line and pullback_low <= registered_red_line:
+        raise ValueError(
+            f"pullback low ${pullback_low:.2f} at/below registered red "
+            f"line ${registered_red_line:.2f} — entry premise gone")
+    line = min(pullback_low,
+               entry_price - CONVERTED_MIN_STOP_ATR * atr)
+    if registered_red_line:
+        line = max(line, registered_red_line)
+    # Floor to the cent: rounding must never tighten the stop.
+    return math.floor(line * 100) / 100
+
+
 def evaluate_trigger(trig: dict, price: float, today_open: float | None,
                      today_low: float | None, prev_close: float | None,
-                     hhmm_et: int) -> tuple[bool, str]:
+                     hhmm_et: int,
+                     today: str | None = None) -> tuple[bool, str]:
     """STABILIZATION, or PULLBACK for a converted trigger.
 
     Returns (fired, reason). Converted triggers ignore max_price and
     reference_close; the pullback depth is the guard (rule 2026-12-04).
+    Expiry is enforced here, at fire time, not only when the watchlist
+    is emitted: a stale watchlist (morning session delayed or failed)
+    must never fire a trigger that died at yesterday's close.
+    (2026-12-18: MU's trigger expired Dec 17 by design so the post-print
+    reaction would be judged fresh, but it was still sitting in the
+    watchlist the hook polls, with no expiry check in this path.)
     """
+    today = today or date_cls.today().isoformat()
+    expires = str(trig.get("expires") or "")
+    if expires and expires < today:
+        return False, (f"expired {expires} — died at expiry, no fire; "
+                       f"any entry is a fresh judged ruling")
+    close_hhmm = market_calendar.session_close_hhmm(today)
+    if close_hhmm is None:
+        return False, (f"{market_calendar.closed_reason(today)} — "
+                       f"triggers fire in a live session only")
     if hhmm_et < EARLIEST_HHMM:
         return False, "before 10:00 ET — open noise, not stabilization"
-    if hhmm_et >= LATEST_HHMM:
-        return False, ("at/after 16:00 ET — triggers fire in core hours "
-                       "only, never in the extended/night session")
+    if hhmm_et >= close_hhmm:
+        return False, (f"at/after {close_hhmm // 100:02d}:"
+                       f"{close_hhmm % 100:02d} ET session close — "
+                       f"triggers fire in core hours only, never in "
+                       f"the extended/night session")
     if prev_close is None or today_open is None or today_low is None:
         return False, "missing open/low/prev-close — cannot judge, no fire"
     if abs(today_open / prev_close - 1) * 100 > GAP_PCT:
@@ -169,7 +238,9 @@ def evaluate_trigger(trig: dict, price: float, today_open: float | None,
                       f">= {PULLBACK_PCT:.0f}% below hold high "
                       f"${hold_high:.2f}, held above washout low "
                       f"${trig['washout_low']:.2f}; red line re-anchors "
-                      f"at pullback low ${today_low:.2f}")
+                      f"at pullback low ${today_low:.2f}, floored to "
+                      f">={CONVERTED_MIN_STOP_ATR:.0f}x ATR below entry "
+                      f"via converted_red_line() (rule 2026-12-23)")
     if price < trig["reference_close"]:
         return False, (f"below reference close: ${price:.2f} < "
                        f"${trig['reference_close']:.2f}")
@@ -183,14 +254,10 @@ def evaluate_trigger(trig: dict, price: float, today_open: float | None,
 
 
 def _add_sessions(start: date_cls, n: int) -> date_cls:
-    """start + n weekdays (no holiday calendar in the repo; a holiday in
-    the window makes the pullback deadline one session generous)."""
-    d, added = start, 0
-    while added < n:
-        d += timedelta(days=1)
-        if d.weekday() < 5:
-            added += 1
-    return d
+    """start + n trading sessions (weekends and holidays skipped via
+    market_calendar; rule 2026-12-24 — a holiday in the window used to
+    make the pullback deadline one session generous)."""
+    return market_calendar.add_sessions(start, n)
 
 
 def _conversion_check(raw: dict, bars: list[dict],
@@ -275,7 +342,13 @@ def advance(today: str, bars_by_symbol: dict[str, list[dict]]
                         f"hold high ${new_conv['hold_high_close']:.2f}, "
                         f"expires {new_conv['pullback_expires']}")
             else:
-                # Ratchet the hold high while the hold continues.
+                # Ratchet the hold high while the hold continues. Never
+                # on a dead trigger: after expiry the file is an audit
+                # trail, and persisting a fresh hold high would dress a
+                # post-print ruling up as a live pullback level.
+                exp = str(raw.get("expires") or "")
+                if exp and exp < today:
+                    continue
                 ref = float((raw.get("entry") or {})["reference_close"])
                 done = [b for b in bars
                         if str(b.get("date", ""))[:10] < today
