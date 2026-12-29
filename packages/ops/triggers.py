@@ -39,6 +39,18 @@ depth + half size are the guards). No pullback within the 5-session
 window -> it dies as before. Sreejith can cancel anytime (status:
 cancelled).
 
+CATALYST CAP (rule 2026-12-28): for an earnings-catalyst trigger the
+converted expiry never extends past the ORIGINAL expiry. Sessions set
+that expiry at the session before the print precisely so the trigger
+cannot buy the post-print reaction ungraded (MU precedent), but the
++5-session extension silently overrode it and every arming since GBX/JEF
+carried a manual "a session must cap or cancel" note. The original
+expiry already encodes the session's judgment (before-open vs
+after-close print), so it is the cap; the pullback window is whatever
+remains between conversion and that date, possibly zero. Live-process
+catalysts (NVDA) keep the full 5-session extension — there is no single
+print to grade.
+
 Conversion state persists in the pending YAML under entry.conversion,
 written by advance() (called from checkin.py --emit-watchlist each
 morning, bars injected by the caller). This module stays pure logic
@@ -299,6 +311,14 @@ def _conversion_check(raw: dict, bars: list[dict],
             break
     pullback_expires = _add_sessions(
         date_cls.fromisoformat(today), PULLBACK_WINDOW_SESSIONS)
+    # Catalyst cap (rule 2026-12-28): an earnings trigger's conversion
+    # never extends past its original expiry — that date is the session
+    # before the print by construction, and buying the reaction
+    # ungraded is exactly what it exists to prevent.
+    catalyst = raw.get("catalyst") or {}
+    if catalyst.get("kind") == "earnings" and expires:
+        pullback_expires = min(pullback_expires,
+                               date_cls.fromisoformat(expires))
     if pullback_expires.isoformat() < today:
         return None
     return {
@@ -336,11 +356,16 @@ def advance(today: str, bars_by_symbol: dict[str, list[dict]]
                 new_conv = _conversion_check(raw, bars, today)
                 if new_conv:
                     _persist_conversion(raw["_file"], new_conv)
+                    capped = (new_conv["pullback_expires"]
+                              <= new_conv.get("original_expires", ""))
                     notes.append(
                         f"{sym}: CONVERTED gap-and-hold — pullback entry "
                         f"armed at half size, >= {PULLBACK_PCT:.0f}% below "
                         f"hold high ${new_conv['hold_high_close']:.2f}, "
-                        f"expires {new_conv['pullback_expires']}")
+                        f"expires {new_conv['pullback_expires']}"
+                        + (" (catalyst cap: no extension past the "
+                           "original pre-print expiry, rule 2026-12-28)"
+                           if capped else ""))
             else:
                 # Ratchet the hold high while the hold continues. Never
                 # on a dead trigger: after expiry the file is an audit

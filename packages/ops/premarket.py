@@ -16,6 +16,13 @@ Flags a name when, vs its previous close:
 The script does prices only. News triage is the cron worker's job, only for
 flagged names (browser.search). The script never places orders.
 
+It also checks hook health (rule 2026-12-28): circuit-watch died
+2026-12-23 with admission_refused and nobody noticed for five days, which
+cost the armed EPAC trigger its 2026-12-28 fire. A hook whose latest
+invocation was refused/errored, or that has not run at all, flags here at
+8:00 AM so it can be restored before the open instead of discovered at
+the close review.
+
 Usage:
   premarket.py [--dry-run] [--test-quotes PATH]
   --dry-run prints the note it would write, writes nothing.
@@ -45,6 +52,50 @@ OUT_DIR = (Path.home() / "workspace/goals/agentic-account-trading-operation"
            / "hidden_files")
 
 MOVE_PCT = 5.0  # flag an overnight move at or beyond this
+HOOK_LOG_DIR = Path.home() / "hooks/logs"
+HOOKS = ("circuit-watch", "headline-watch")
+DEAD_OUTCOMES = {"admission_refused", "error", "failed"}
+
+
+def hook_alerts(log_dir: Path = HOOK_LOG_DIR) -> list[str]:
+    """Dead-hook alerts from each hook's latest logged invocation.
+
+    Only the latest outcome matters: a refusal/error as the most recent
+    entry means the hook is not polling now, whatever it did before.
+    Age is deliberately not judged — circuit-watch legitimately idles
+    overnight and on weekends, so a stale timestamp alone is not death.
+    """
+    alerts = []
+    for hook in HOOKS:
+        log = log_dir / f"{hook}.jsonl"
+        if not log.is_file():
+            alerts.append(f"{hook}: no invocation log at {log} — "
+                          f"hook has never run or log was lost")
+            continue
+        last = None
+        for line in log.read_text(errors="replace").splitlines():
+            line = line.strip()
+            if line:
+                last = line
+        if last is None:
+            alerts.append(f"{hook}: invocation log is empty — "
+                          f"hook has never run")
+            continue
+        try:
+            entry = json.loads(last)
+        except ValueError:
+            alerts.append(f"{hook}: latest log entry is unparseable — "
+                          f"verify the hook is polling")
+            continue
+        outcome = str(entry.get("outcome") or "")
+        if outcome in DEAD_OUTCOMES:
+            err = str(entry.get("error") or "").strip()
+            alerts.append(
+                f"{hook}: DEAD — latest invocation outcome "
+                f"{outcome!r}" + (f" ({err})" if err else "")
+                + "; restore it before the open (hooks.update) or "
+                  "armed triggers and tripwires will not poll today")
+    return alerts
 
 
 def inbox_pending() -> list[str]:
@@ -218,16 +269,21 @@ def main() -> int:
         quotes = fetch_premarket(sorted(names)) if names else {}
 
     flags = evaluate(names, quotes)
+    alerts = hook_alerts()
     today = date_cls.today().isoformat()
     summary = {"date": today, "checked": sorted(names),
-               "flags": flags}
+               "flags": flags, "hook_alerts": alerts}
     print(json.dumps(summary, indent=1))
-    if not flags:
+    if not flags and not alerts:
         return 0
-    lines = [f"# Premarket — {today}", "",
-             "Overnight moves on queued names (idea inbox PENDING + pending "
-             "theses). The 9:40 session owns the decision; this is the read.",
-             ""]
+    lines = [f"# Premarket — {today}", ""]
+    if alerts:
+        lines += ["## ⚠ Hook health — restore before the open", ""]
+        lines += [f"- {a}" for a in alerts]
+        lines.append("")
+    lines += ["Overnight moves on queued names (idea inbox PENDING + pending "
+              "theses). The 9:40 session owns the decision; this is the read.",
+              ""]
     for f in flags:
         lines.append(f"- **{f['symbol']}** ${f['premarket']:.2f} "
                      f"({f['move_pct']:+.1f}% vs ${f['prev_close']:.2f}): "

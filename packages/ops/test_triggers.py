@@ -54,5 +54,52 @@ class ConvertedRedLine(unittest.TestCase):
             triggers.converted_red_line(100.0, 89.0, 5.0, 90.0)
 
 
+class ConversionCatalystCap(unittest.TestCase):
+    """Rule 2026-12-28: earnings conversion never extends past the
+    original (pre-print) expiry; live-process keeps +5 sessions."""
+
+    def _raw(self, kind):
+        return {
+            "ticker": "EPAC", "status": "armed", "expires": "2027-01-04",
+            "catalyst": {"kind": kind, "date": "2027-01-05"},
+            "entry": {"reference_close": 34.0, "max_price": 35.5},
+        }
+
+    # Hold: Dec 29 + Dec 30 closes above ref, Dec 29 above max price
+    # (un-fireable), so conversion is earned on Dec 31.
+    BARS = [
+        {"date": "2026-12-28", "open": 34.0, "close": 34.5},
+        {"date": "2026-12-29", "open": 34.6, "close": 36.0},
+        {"date": "2026-12-30", "open": 36.1, "close": 36.2},
+    ]
+
+    def test_earnings_capped_at_original_expiry(self):
+        conv = triggers._conversion_check(
+            self._raw("earnings"), self.BARS, "2026-12-31")
+        self.assertIsNotNone(conv)
+        # Uncapped would be 2027-01-08 (5 sessions past Dec 31, Jan 1
+        # holiday) — three sessions after the Jan 5 print.
+        self.assertEqual(conv["pullback_expires"], "2027-01-04")
+        self.assertEqual(conv["original_expires"], "2027-01-04")
+
+    def test_live_process_keeps_full_extension(self):
+        conv = triggers._conversion_check(
+            self._raw("live_process"), self.BARS, "2026-12-31")
+        self.assertIsNotNone(conv)
+        self.assertEqual(conv["pullback_expires"], "2027-01-08")
+
+    def test_earnings_conversion_earned_after_cap_dies(self):
+        # Hold completes Jan 4 (original expiry); conversion would be
+        # checked Jan 5, past the cap — no window, no conversion.
+        # hold = Dec 31 (34.5) + Jan 4 (36.0 > max, un-fireable)
+        bars = [
+            {"date": "2026-12-30", "open": 33.9, "close": 34.2},
+            {"date": "2026-12-31", "open": 34.0, "close": 34.5},
+            {"date": "2027-01-04", "open": 34.6, "close": 36.0},
+        ]
+        self.assertIsNone(triggers._conversion_check(
+            self._raw("earnings"), bars, "2027-01-05"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -10,6 +10,53 @@ Newest entries go at the top.
 
 ---
 
+## 2026-12-28 — Hook health checked at 8:00 AM premarket
+
+- **What:** `premarket.py` now reads each hook's latest logged invocation
+  (`~/hooks/logs/{circuit-watch,headline-watch}.jsonl`); a latest outcome
+  of admission_refused/error/failed, a missing log, or an empty log puts a
+  `hook_alerts` entry in the JSON summary and a restore-before-the-open
+  section in the premarket note, and the 8:00 AM job reports it to chat
+  immediately instead of staying silent. Age alone is not judged —
+  circuit-watch legitimately idles overnight/weekends.
+- **Why:** Circuit-watch died 2026-12-23 (admission_refused, definition
+  changed) and nobody noticed for five days; no trigger/tripwire polls
+  ran Dec 24 or Dec 28, and the armed EPAC trigger met every firing
+  condition Dec 28 without firing. A dead poller must surface before the
+  open, not at the close review. Verified live Dec 28 evening: the check
+  flags circuit-watch DEAD and headline-watch healthy.
+- **Named failure mode:** a hook restored between the 8:00 check and the
+  open still draws one alert — cheap, and the alert names the restore
+  step. Judged by: no future multi-day silent hook death.
+
+## 2026-12-28 — Earnings-trigger conversion capped at the pre-print expiry
+
+- **What:** Gap-and-hold conversion (`triggers._conversion_check`) no
+  longer extends an earnings-catalyst trigger past its original expiry.
+  The pullback window is whatever remains between conversion and that
+  date, possibly zero; live-process catalysts keep the full +5-session
+  extension. `advance()` notes the cap when it binds.
+- **Why:** Sessions set earnings-trigger expiry at the session before
+  the print so the trigger cannot buy the post-print reaction ungraded
+  (MU precedent), but the Dec 4 conversion extension silently overrode
+  that — GBX, JEF and now EPAC (armed Dec 28, expires Jan 4, prints
+  Jan 5 after close; uncapped conversion would run to ~Jan 8) each
+  carried a manual "a session must cap or cancel" note. A guard that
+  depends on a session remembering is the failure mode the Dec 23/24
+  fixes kept removing; the original expiry already encodes the
+  before-open/after-close judgment, so it is the cap.
+- **Named failure mode:** a genuine pre-print pullback that would have
+  fired in the extension window now dies at expiry — paid for by
+  never buying an ungraded reaction; post-print entries remain
+  available as fresh judged rulings.
+- **Judged by:** EPAC's path to Jan 4/5 (fires, converts inside the
+  cap, or dies — never fires after the print ungraded) and zero
+  manual cap-or-cancel notes on future earnings armings.
+- **Tests:** `packages/ops/test_triggers.py` ConversionCatalystCap
+  (EPAC-shaped cap, live-process exemption, conversion earned after
+  the cap dies); 10/10 pass. Live locally (hooks import the local
+  path); push to muse-trading waits on the unrelated dirty tree.
+
 ## 2026-12-23 — Converted-trigger red line gets a volatility floor; hook bracket split written down
 
 - **What:** A converted pullback entry's red line is now
